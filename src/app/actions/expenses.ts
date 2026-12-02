@@ -7,10 +7,20 @@ import { revalidatePath } from "next/cache";
 import { suggestCategoryWithAi } from "@/lib/ai-categorization";
 import { matchCategorizationRule } from "@/lib/categorization";
 import { isSupportedCurrency } from "@/lib/currencies";
-import { searchExpenses } from "@/lib/expense-stats";
+import {
+  listFilteredExpenses,
+  searchExpenses,
+  type ListFilteredExpensesParams,
+} from "@/lib/expense-stats";
 
 export async function searchExpensesAction(query: string) {
   return searchExpenses(query);
+}
+
+export async function listFilteredExpensesAction(
+  params: ListFilteredExpensesParams,
+) {
+  return listFilteredExpenses(params);
 }
 
 export type SuggestCategorizationResult =

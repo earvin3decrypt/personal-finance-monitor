@@ -172,7 +172,7 @@ export function AccountBrandIcon({
         )}
       >
         <Image
-          src="/logos/boursobank.png"
+          src="/logos/merchants/boursobank.png"
           alt="BoursoBank"
           fill
           sizes={size === "lg" ? "48px" : "40px"}

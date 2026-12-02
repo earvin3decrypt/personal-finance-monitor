@@ -240,7 +240,7 @@ export function ExpenseCategoryBreakdown({
             Select a category to filter activity
           </p>
         </div>
-        {active && (
+        {activeId != null && (
           <button
             type="button"
             onClick={() => setCategoryId(null)}

@@ -1,6 +1,13 @@
 "use client";
 
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 
 type ExpenseFilters = {
   categoryId: number | null;
@@ -11,9 +18,24 @@ type ExpenseFilters = {
 
 const ExpenseFilterContext = createContext<ExpenseFilters | null>(null);
 
-export function ExpenseFilterProvider({ children }: { children: ReactNode }) {
-  const [categoryId, setCategoryId] = useState<number | null>(null);
+export function ExpenseFilterProvider({
+  children,
+  initialCategoryId = null,
+}: {
+  children: ReactNode;
+  initialCategoryId?: number | null;
+}) {
+  const [categoryId, setCategoryId] = useState<number | null>(
+    initialCategoryId,
+  );
   const [accountId, setAccountId] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (initialCategoryId != null) {
+      setCategoryId(initialCategoryId);
+    }
+  }, [initialCategoryId]);
+
   const value = useMemo(
     () => ({ categoryId, accountId, setCategoryId, setAccountId }),
     [categoryId, accountId],

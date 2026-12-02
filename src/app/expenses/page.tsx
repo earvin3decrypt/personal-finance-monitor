@@ -58,9 +58,13 @@ function MonthLink({
 export default async function ExpensesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ month?: string }>;
+  searchParams: Promise<{ month?: string; category?: string; scope?: string }>;
 }) {
-  const { month: monthParam } = await searchParams;
+  const {
+    month: monthParam,
+    category: categoryParam,
+    scope: scopeParam,
+  } = await searchParams;
   const today = localTodayISO();
   const currentMonth = today.slice(0, 7);
   const baseCurrency = await getBaseCurrency();
@@ -84,6 +88,22 @@ export default async function ExpensesPage({
   const stats = await getExpenseStats(selectedMonth);
   const { isCurrentMonth, monthLabel } = stats;
   const net = monthlyHistory.totalIncome - monthlyHistory.totalExpense;
+
+  const requestedCategoryId = categoryParam ? Number(categoryParam) : NaN;
+  let initialCategoryId: number | null = null;
+  if (Number.isFinite(requestedCategoryId)) {
+    const topLevel = categories.find((c) => c.id === requestedCategoryId);
+    if (topLevel) {
+      initialCategoryId = topLevel.id;
+    } else {
+      for (const parent of categories) {
+        if (parent.children.some((child) => child.id === requestedCategoryId)) {
+          initialCategoryId = parent.id;
+          break;
+        }
+      }
+    }
+  }
 
   const largestFixed = stats.breakdown.find((c) => c.isFixed);
   const fixedShare =
@@ -109,7 +129,7 @@ export default async function ExpensesPage({
 
   return (
     <div className="pb-20">
-      <ExpenseFilterProvider>
+      <ExpenseFilterProvider initialCategoryId={initialCategoryId}>
         <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -213,6 +233,7 @@ export default async function ExpensesPage({
           accounts={accountOptions}
           monthLabel={monthLabel}
           today={today}
+          initialScope={scopeParam === "all" ? "all" : "month"}
         />
       </ExpenseFilterProvider>
     </div>

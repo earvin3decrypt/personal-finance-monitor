@@ -1,1 +1,12 @@
-<svg role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><title>Orange</title><path fill="#FF7900" d="M0 0h24v24H0V0Zm3.43 20.572h17.143v-3.429H3.43v3.429Z"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img">
+  <title>Orange</title>
+  <rect width="64" height="64" fill="#FF7900"/>
+  <text
+    x="6"
+    y="54"
+    font-family="Helvetica Neue, Helvetica, Arial, sans-serif"
+    font-size="14"
+    font-weight="700"
+    fill="#FFFFFF"
+  >orange</text>
+</svg>

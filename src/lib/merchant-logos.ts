@@ -28,12 +28,12 @@ export const MERCHANT_LOGOS: MerchantLogo[] = [
   },
   {
     pattern: /\bsosh\b/i,
-    src: "/logos/merchants/sosh.svg",
+    src: "/logos/merchants/sosh-wordmark.svg",
     label: "Sosh",
   },
   {
     pattern: /bourso/i,
-    src: "/logos/boursobank.png",
+    src: "/logos/merchants/boursobank.png",
     label: "BoursoBank",
   },
   {
@@ -57,7 +57,7 @@ export const MERCHANT_LOGOS: MerchantLogo[] = [
     label: "Orange",
   },
   {
-    pattern: /\bfree\b/i,
+    pattern: /\bfreebox\b|\bfree\b/i,
     src: "/logos/merchants/free.svg",
     label: "Free",
   },

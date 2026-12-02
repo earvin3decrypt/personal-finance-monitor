@@ -10,6 +10,7 @@ import { pastelHex } from "@/lib/chart-colors";
 import { formatMoney, formatProgressPercent } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type {
+  CashFlowLink,
   CashFlowNode,
   CashFlowRange,
   DashboardCashFlow as DashboardCashFlowData,
@@ -22,9 +23,10 @@ const RANGE_LABELS: Record<CashFlowRange, string> = {
   "12M": "12M",
 };
 
-const SVG_W = 500;
-const SVG_H = 264;
-const PAD_Y = 6;
+const STAGE_W = 200;
+const PAD_Y = 8;
+const MIN_H = 264;
+const MAX_H = 460;
 
 type LayoutNode = CashFlowNode & {
   y: number;
@@ -32,46 +34,128 @@ type LayoutNode = CashFlowNode & {
   paint: string;
 };
 
-type SankeyLink = {
+type LayoutLink = CashFlowLink & {
   id: string;
-  source: LayoutNode;
-  target: LayoutNode;
-  amount: number;
+  sourceNode: LayoutNode;
+  targetNode: LayoutNode;
   y0: number;
   h0: number;
   y1: number;
   h1: number;
 };
 
-function layoutSide(nodes: CashFlowNode[]): LayoutNode[] {
+function chartHeight(leafCount: number): number {
+  return Math.min(MAX_H, Math.max(MIN_H, leafCount * 28 + PAD_Y * 2));
+}
+
+function layoutColumn(
+  nodes: CashFlowNode[],
+  height: number,
+  opts: { minBar: number; gap: number },
+): LayoutNode[] {
   const n = nodes.length;
   if (n === 0) return [];
-  const gap = n >= 7 ? 10 : 12;
-  const minH = n >= 7 ? 20 : 24;
-  const usable = SVG_H - PAD_Y * 2 - (n - 1) * gap;
-  const flexBudget = Math.max(0, usable - n * minH);
+  const usable = height - PAD_Y * 2 - (n - 1) * opts.gap;
+  const flexBudget = Math.max(0, usable - n * opts.minBar);
   const sum = nodes.reduce((s, node) => s + node.amount, 0);
 
   let y = PAD_Y;
   return nodes.map((node) => {
     const share = sum > 0 ? node.amount / sum : 1 / n;
-    const h = minH + share * flexBudget;
+    const h = opts.minBar + share * flexBudget;
     const item: LayoutNode = {
       ...node,
       y,
       h,
       paint: pastelHex(safeHexColor(node.color)),
     };
-    y += h + gap;
+    y += h + opts.gap;
     return item;
   });
 }
 
-function ribbonPath(link: SankeyLink): string {
+function layoutChart(
+  nodes: CashFlowNode[],
+  links: CashFlowLink[],
+  height: number,
+): { layoutNodes: LayoutNode[]; layoutLinks: LayoutLink[] } {
+  const byCol: CashFlowNode[][] = [[], [], []];
+  for (const n of nodes) {
+    byCol[n.column]?.push(n);
+  }
+
+  const groups = byCol[1] ?? [];
+  const leaves = byCol[2] ?? [];
+  const orderedLeaves: CashFlowNode[] = [];
+  for (const g of groups) {
+    orderedLeaves.push(...leaves.filter((l) => l.parentId === g.id));
+  }
+  for (const l of leaves) {
+    if (!orderedLeaves.includes(l)) orderedLeaves.push(l);
+  }
+
+  const sourceNodes = layoutColumn(byCol[0] ?? [], height, {
+    minBar: 36,
+    gap: 10,
+  });
+  const groupNodes = layoutColumn(groups, height, { minBar: 28, gap: 10 });
+  const leafNodes = layoutColumn(orderedLeaves, height, {
+    minBar: 20,
+    gap: 6,
+  });
+
+  const layoutNodes = [...sourceNodes, ...groupNodes, ...leafNodes];
+  const nodeMap = new Map(layoutNodes.map((n) => [n.id, n]));
+
+  const outSum = new Map<string, number>();
+  const inSum = new Map<string, number>();
+  for (const link of links) {
+    outSum.set(link.source, (outSum.get(link.source) ?? 0) + link.amount);
+    inSum.set(link.target, (inSum.get(link.target) ?? 0) + link.amount);
+  }
+
+  const srcOffsets = new Map<string, number>();
+  const tgtOffsets = new Map<string, number>();
+  for (const n of layoutNodes) {
+    srcOffsets.set(n.id, n.y);
+    tgtOffsets.set(n.id, n.y);
+  }
+
+  const layoutLinks: LayoutLink[] = [];
+  for (const link of links) {
+    const sourceNode = nodeMap.get(link.source);
+    const targetNode = nodeMap.get(link.target);
+    if (!sourceNode || !targetNode || link.amount <= 0) continue;
+
+    const out = outSum.get(link.source) ?? 0;
+    const inn = inSum.get(link.target) ?? 0;
+    const h0 = out > 0 ? sourceNode.h * (link.amount / out) : 0;
+    const h1 = inn > 0 ? targetNode.h * (link.amount / inn) : 0;
+    const y0 = srcOffsets.get(sourceNode.id)!;
+    const y1 = tgtOffsets.get(targetNode.id)!;
+    srcOffsets.set(sourceNode.id, y0 + h0);
+    tgtOffsets.set(targetNode.id, y1 + h1);
+
+    layoutLinks.push({
+      ...link,
+      id: `${link.source}__${link.target}`,
+      sourceNode,
+      targetNode,
+      y0,
+      h0,
+      y1,
+      h1,
+    });
+  }
+
+  return { layoutNodes, layoutLinks };
+}
+
+function ribbonPath(link: LayoutLink): string {
   const x0 = 0;
-  const x1 = SVG_W;
-  const c0 = SVG_W * 0.44;
-  const c1 = SVG_W * 0.56;
+  const x1 = STAGE_W;
+  const c0 = STAGE_W * 0.42;
+  const c1 = STAGE_W * 0.58;
   const y0Top = link.y0;
   const y0Bot = link.y0 + link.h0;
   const y1Top = link.y1;
@@ -86,30 +170,87 @@ function ribbonPath(link: SankeyLink): string {
   ].join(" ");
 }
 
+function pathNodeIds(
+  startId: string,
+  nodes: CashFlowNode[],
+  links: CashFlowLink[],
+): Set<string> {
+  const out = new Map<string, string[]>();
+  const inn = new Map<string, string[]>();
+  for (const n of nodes) {
+    out.set(n.id, []);
+    inn.set(n.id, []);
+  }
+  for (const l of links) {
+    if (!out.has(l.source)) out.set(l.source, []);
+    if (!inn.has(l.target)) inn.set(l.target, []);
+    out.get(l.source)!.push(l.target);
+    inn.get(l.target)!.push(l.source);
+  }
+
+  const seen = new Set<string>([startId]);
+
+  // Upstream only: ancestors up to Salaire.
+  const upQueue = [startId];
+  while (upQueue.length > 0) {
+    const id = upQueue.shift()!;
+    for (const prev of inn.get(id) ?? []) {
+      if (seen.has(prev)) continue;
+      seen.add(prev);
+      upQueue.push(prev);
+    }
+  }
+
+  // Downstream only: descendants down to leaves.
+  const downQueue = [startId];
+  while (downQueue.length > 0) {
+    const id = downQueue.shift()!;
+    for (const next of out.get(id) ?? []) {
+      if (seen.has(next)) continue;
+      seen.add(next);
+      downQueue.push(next);
+    }
+  }
+
+  return seen;
+}
+
 function SankeyLabelColumn({
   nodes,
   align,
+  height,
+  compact,
   activeNodeId,
   selectedId,
+  highlightedIds,
   baseCurrency,
   onSelect,
   onHover,
 }: {
   nodes: LayoutNode[];
   align: "left" | "right";
+  height: number;
+  compact?: boolean;
   activeNodeId: string | null;
   selectedId: string | null;
+  highlightedIds: Set<string> | null;
   baseCurrency: string;
   onSelect: (id: string) => void;
   onHover: (id: string | null) => void;
 }) {
   return (
     <div
-      className="relative w-[108px] shrink-0 sm:w-[152px]"
-      style={{ height: SVG_H }}
+      className={cn(
+        "relative shrink-0",
+        align === "right"
+          ? "w-[104px] sm:w-[132px]"
+          : "w-[140px] sm:w-[190px]",
+      )}
+      style={{ height }}
     >
       {nodes.map((node) => {
-        const dimmed = activeNodeId != null && activeNodeId !== node.id;
+        const dimmed =
+          highlightedIds != null && !highlightedIds.has(node.id);
         const active = activeNodeId === node.id;
         return (
           <button
@@ -117,23 +258,37 @@ function SankeyLabelColumn({
             type="button"
             onClick={() => onSelect(node.id)}
             onMouseEnter={() => onHover(node.id)}
+            onMouseLeave={() => onHover(null)}
             onFocus={() => onHover(node.id)}
             onBlur={() => onHover(null)}
             aria-pressed={selectedId === node.id}
             style={{ top: node.y + node.h / 2 }}
             className={cn(
-              "absolute right-0 left-0 -translate-y-1/2 rounded-lg px-2 py-1 transition-opacity duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
+              "absolute right-0 left-0 -translate-y-1/2 rounded-lg px-1.5 py-0.5 transition-opacity duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
               align === "right" ? "text-right" : "text-left",
               dimmed ? "opacity-35" : "opacity-100",
               active && "bg-muted/60",
             )}
           >
-            <span className="block truncate text-xs font-medium leading-4 text-foreground">
-              {node.name}
-            </span>
-            <span className="block truncate text-[11px] leading-3.5 tabular-nums text-muted-foreground">
-              <Money amount={node.amount} currency={baseCurrency} />
-            </span>
+            {compact ? (
+              <span className="flex items-baseline justify-between gap-1.5">
+                <span className="min-w-0 truncate text-xs font-medium leading-5 text-foreground">
+                  {node.name}
+                </span>
+                <span className="shrink-0 text-[11px] leading-5 tabular-nums text-muted-foreground">
+                  <Money amount={node.amount} currency={baseCurrency} />
+                </span>
+              </span>
+            ) : (
+              <>
+                <span className="block truncate text-xs font-medium leading-4 text-foreground">
+                  {node.name}
+                </span>
+                <span className="block truncate text-[11px] leading-3.5 tabular-nums text-muted-foreground">
+                  <Money amount={node.amount} currency={baseCurrency} />
+                </span>
+              </>
+            )}
           </button>
         );
       })}
@@ -143,41 +298,150 @@ function SankeyLabelColumn({
 
 function SankeyBarColumn({
   nodes,
+  height,
   activeNodeId,
+  highlightedIds,
   onSelect,
   onHover,
+  sideLabels,
 }: {
   nodes: LayoutNode[];
+  height: number;
   activeNodeId: string | null;
+  highlightedIds: Set<string> | null;
   onSelect: (id: string) => void;
   onHover: (id: string | null) => void;
+  /** Compact labels drawn immediately left of each bar (for middle column). */
+  sideLabels?: {
+    baseCurrency: string;
+    selectedId: string | null;
+  };
 }) {
   return (
-    <div
-      className="relative w-2 shrink-0"
-      style={{ height: SVG_H }}
-      aria-hidden
-    >
+    <div className="relative w-2 shrink-0" style={{ height }} aria-hidden={!sideLabels}>
       {nodes.map((node) => {
-        const dimmed = activeNodeId != null && activeNodeId !== node.id;
+        const dimmed =
+          highlightedIds != null && !highlightedIds.has(node.id);
+        const active = activeNodeId === node.id;
         return (
-          <div
-            key={node.id}
-            onClick={() => onSelect(node.id)}
-            onMouseEnter={() => onHover(node.id)}
-            className={cn(
-              "absolute right-0 left-0 cursor-pointer rounded-full transition-opacity duration-200",
-              dimmed ? "opacity-35" : "opacity-100",
+          <div key={node.id}>
+            {sideLabels && (
+              <button
+                type="button"
+                onClick={() => onSelect(node.id)}
+                onMouseEnter={() => onHover(node.id)}
+                onMouseLeave={() => onHover(null)}
+                aria-pressed={sideLabels.selectedId === node.id}
+                style={{ top: node.y + node.h / 2 }}
+                className={cn(
+                  "absolute right-full mr-2 -translate-y-1/2 rounded-md bg-card/80 px-1.5 py-0.5 text-right shadow-sm backdrop-blur-[2px] transition-opacity duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
+                  dimmed ? "opacity-35" : "opacity-100",
+                  active && "ring-1 ring-border",
+                )}
+              >
+                <span className="block max-w-[6.5rem] truncate text-xs font-medium leading-4 text-foreground">
+                  {node.name}
+                </span>
+                <span className="block truncate text-[11px] leading-3.5 tabular-nums text-muted-foreground">
+                  <Money
+                    amount={node.amount}
+                    currency={sideLabels.baseCurrency}
+                  />
+                </span>
+              </button>
             )}
-            style={{
-              top: node.y,
-              height: node.h,
-              backgroundColor: node.paint,
-            }}
-          />
+            <div
+              onClick={() => onSelect(node.id)}
+              onMouseEnter={() => onHover(node.id)}
+              onMouseLeave={() => onHover(null)}
+              className={cn(
+                "absolute right-0 left-0 cursor-pointer rounded-full transition-opacity duration-200",
+                dimmed ? "opacity-35" : "opacity-100",
+              )}
+              style={{
+                top: node.y,
+                height: node.h,
+                backgroundColor: node.paint,
+              }}
+            />
+          </div>
         );
       })}
     </div>
+  );
+}
+
+function RibbonStage({
+  links,
+  height,
+  gradPrefix,
+  stageKey,
+  highlightedIds,
+  hoveredLinkId,
+  onHoverLink,
+  onSelectTarget,
+}: {
+  links: LayoutLink[];
+  height: number;
+  gradPrefix: string;
+  stageKey: string;
+  highlightedIds: Set<string> | null;
+  hoveredLinkId: string | null;
+  onHoverLink: (id: string | null) => void;
+  onSelectTarget: (targetId: string) => void;
+}) {
+  return (
+    <svg
+      viewBox={`0 0 ${STAGE_W} ${height}`}
+      preserveAspectRatio="none"
+      className="min-w-0 flex-1 overflow-visible"
+      style={{ height }}
+      aria-hidden
+    >
+      <defs>
+        {links.map((link) => (
+          <linearGradient
+            key={link.id}
+            id={`${gradPrefix}-${stageKey}-${link.id}`}
+            gradientUnits="userSpaceOnUse"
+            x1="0"
+            y1="0"
+            x2={STAGE_W}
+            y2="0"
+          >
+            <stop offset="0%" stopColor={link.sourceNode.paint} />
+            <stop offset="100%" stopColor={link.targetNode.paint} />
+          </linearGradient>
+        ))}
+      </defs>
+      {links.map((link) => {
+        const isLinkHovered = hoveredLinkId === link.id;
+        const matchesActive =
+          highlightedIds != null &&
+          highlightedIds.has(link.source) &&
+          highlightedIds.has(link.target);
+
+        let opacity = 0.22;
+        if (hoveredLinkId != null) {
+          opacity = isLinkHovered ? 0.58 : 0.05;
+        } else if (highlightedIds != null) {
+          opacity = matchesActive ? 0.5 : 0.05;
+        }
+
+        return (
+          <path
+            key={link.id}
+            d={ribbonPath(link)}
+            fill={`url(#${gradPrefix}-${stageKey}-${link.id})`}
+            fillOpacity={opacity}
+            className="cursor-pointer transition-[fill-opacity] duration-200"
+            onClick={() => onSelectTarget(link.target)}
+            onMouseEnter={() => onHoverLink(link.id)}
+            onMouseLeave={() => onHoverLink(null)}
+          />
+        );
+      })}
+    </svg>
   );
 }
 
@@ -191,54 +455,48 @@ export function DashboardCashFlow({ data }: { data: DashboardCashFlowData }) {
   const period = data.periods[range];
   const { baseCurrency } = data;
 
-  const { leftNodes, rightNodes, links } = useMemo(() => {
-    const left = layoutSide(period.sources);
-    const right = layoutSide(period.targets);
-    const total = period.totalFlow;
+  const leafCount = period.nodes.filter((n) => n.column === 2).length;
+  const height = chartHeight(leafCount);
 
-    if (left.length === 0 || right.length === 0 || total <= 0) {
-      return { leftNodes: left, rightNodes: right, links: [] as SankeyLink[] };
-    }
+  const { layoutNodes, layoutLinks } = useMemo(
+    () => layoutChart(period.nodes, period.links, height),
+    [period, height],
+  );
 
-    const leftOffsets = new Map<string, number>(left.map((n) => [n.id, n.y]));
-    const rightOffsets = new Map<string, number>(right.map((n) => [n.id, n.y]));
-    const builtLinks: SankeyLink[] = [];
+  const sourceNodes = layoutNodes.filter((n) => n.column === 0);
+  const groupNodes = layoutNodes.filter((n) => n.column === 1);
+  const leafNodes = layoutNodes.filter((n) => n.column === 2);
 
-    for (const src of left) {
-      for (const tgt of right) {
-        const amount = (src.amount * tgt.amount) / total;
-        if (amount <= 0) continue;
-        const h0 = src.h * (amount / src.amount);
-        const h1 = tgt.h * (amount / tgt.amount);
-        const y0 = leftOffsets.get(src.id)!;
-        const y1 = rightOffsets.get(tgt.id)!;
-        leftOffsets.set(src.id, y0 + h0);
-        rightOffsets.set(tgt.id, y1 + h1);
-
-        builtLinks.push({
-          id: `${src.id}__${tgt.id}`,
-          source: src,
-          target: tgt,
-          amount,
-          y0,
-          h0,
-          y1,
-          h1,
-        });
-      }
-    }
-
-    return { leftNodes: left, rightNodes: right, links: builtLinks };
-  }, [period]);
+  const stage1Links = layoutLinks.filter(
+    (l) => l.sourceNode.column === 0 && l.targetNode.column === 1,
+  );
+  const stage2Links = layoutLinks.filter(
+    (l) => l.sourceNode.column === 1 && l.targetNode.column === 2,
+  );
 
   const activeNodeId = hoveredId ?? selectedId;
+  const highlightedIds = useMemo(() => {
+    if (!activeNodeId) return null;
+    return pathNodeIds(activeNodeId, period.nodes, period.links);
+  }, [activeNodeId, period.nodes, period.links]);
+
   const activeNode =
-    leftNodes.find((n) => n.id === activeNodeId) ??
-    rightNodes.find((n) => n.id === activeNodeId) ??
-    null;
+    layoutNodes.find((n) => n.id === activeNodeId) ?? null;
+  const selectedNode =
+    selectedId != null
+      ? (layoutNodes.find((n) => n.id === selectedId) ?? null)
+      : null;
+  const expensesHref = (() => {
+    if (selectedNode?.categoryId == null) return "/expenses";
+    const params = new URLSearchParams({
+      category: String(selectedNode.categoryId),
+    });
+    if (range !== "1M") params.set("scope", "all");
+    return `/expenses?${params.toString()}`;
+  })();
   const activeLink =
     hoveredLinkId != null
-      ? (links.find((l) => l.id === hoveredLinkId) ?? null)
+      ? (layoutLinks.find((l) => l.id === hoveredLinkId) ?? null)
       : null;
 
   const savingsRate =
@@ -246,8 +504,18 @@ export function DashboardCashFlow({ data }: { data: DashboardCashFlowData }) {
       ? Math.max(0, (period.netCashFlow / period.totalIncome) * 100)
       : null;
 
+  const hasChart =
+    period.totalFlow > 0 &&
+    period.nodes.some((n) => n.column === 0) &&
+    period.nodes.some((n) => n.column === 1 || n.column === 2);
+
   function toggleSelect(id: string) {
     setSelectedId((cur) => (cur === id ? null : id));
+  }
+
+  function hoverNode(id: string | null) {
+    if (id) setHoveredLinkId(null);
+    setHoveredId(id);
   }
 
   return (
@@ -256,14 +524,14 @@ export function DashboardCashFlow({ data }: { data: DashboardCashFlowData }) {
         <div>
           <h2 className="text-sm font-semibold">Cash flow</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            {period.periodLabel} · How income flows into spending and savings
+            {period.periodLabel} · How salary flows into categories and details
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {leftNodes.length > 0 && (
+          {sourceNodes.length > 0 && (
             <div className="hidden items-center gap-3 text-xs text-muted-foreground md:flex">
-              {leftNodes.map((node) => {
+              {sourceNodes.map((node) => {
                 const isSelected = selectedId === node.id;
                 return (
                   <button
@@ -274,7 +542,7 @@ export function DashboardCashFlow({ data }: { data: DashboardCashFlowData }) {
                     onMouseLeave={() => setHoveredId(null)}
                     className={cn(
                       "flex items-center gap-1.5 rounded-full px-2 py-0.5 transition-colors hover:bg-muted/60 hover:text-foreground",
-                      isSelected && "bg-muted text-foreground font-medium",
+                      isSelected && "bg-muted font-medium text-foreground",
                     )}
                   >
                     <span
@@ -323,7 +591,7 @@ export function DashboardCashFlow({ data }: { data: DashboardCashFlowData }) {
           </div>
 
           <Link
-            href="/expenses"
+            href={expensesHref}
             className="flex items-center gap-0.5 text-xs font-medium text-primary hover:underline"
           >
             View in expenses
@@ -375,15 +643,13 @@ export function DashboardCashFlow({ data }: { data: DashboardCashFlowData }) {
         </div>
       </dl>
 
-      {period.totalFlow <= 0 ||
-      leftNodes.length === 0 ||
-      rightNodes.length === 0 ? (
+      {!hasChart ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border/80 px-4 py-10 text-center">
           <p className="text-sm font-medium text-foreground">
             No cash flow activity in {period.periodLabel}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Log income and expenses to see how money moves across categories.
+            Log salary and expenses to see how money moves across categories.
           </p>
           <Link
             href="/expenses"
@@ -395,7 +661,7 @@ export function DashboardCashFlow({ data }: { data: DashboardCashFlowData }) {
       ) : (
         <>
           <div
-            className="flex items-stretch gap-2 select-none"
+            className="flex min-w-0 items-stretch gap-0 select-none"
             role="img"
             aria-label={`Cash flow for ${period.periodLabel}: ${formatMoney(period.totalIncome, baseCurrency)} in, ${formatMoney(period.totalExpense, baseCurrency)} out`}
             onMouseLeave={() => {
@@ -404,105 +670,84 @@ export function DashboardCashFlow({ data }: { data: DashboardCashFlowData }) {
             }}
           >
             <SankeyLabelColumn
-              nodes={leftNodes}
+              nodes={sourceNodes}
               align="right"
+              height={height}
               activeNodeId={activeNodeId}
               selectedId={selectedId}
+              highlightedIds={highlightedIds}
               baseCurrency={baseCurrency}
               onSelect={toggleSelect}
-              onHover={(id) => {
-                if (id) setHoveredLinkId(null);
-                setHoveredId(id);
-              }}
+              onHover={hoverNode}
             />
 
             <SankeyBarColumn
-              nodes={leftNodes}
+              nodes={sourceNodes}
+              height={height}
               activeNodeId={activeNodeId}
+              highlightedIds={highlightedIds}
               onSelect={toggleSelect}
-              onHover={(id) => {
-                if (id) setHoveredLinkId(null);
-                setHoveredId(id);
-              }}
+              onHover={hoverNode}
             />
 
-            {/* Sankey ribbons */}
-            <svg
-              viewBox={`0 0 ${SVG_W} ${SVG_H}`}
-              preserveAspectRatio="none"
-              className="min-w-0 flex-1 overflow-visible"
-              style={{ height: SVG_H }}
-              aria-hidden
-            >
-              <defs>
-                {links.map((link) => (
-                  <linearGradient
-                    key={link.id}
-                    id={`${gradPrefix}-${link.id}`}
-                    gradientUnits="userSpaceOnUse"
-                    x1="0"
-                    y1="0"
-                    x2={SVG_W}
-                    y2="0"
-                  >
-                    <stop offset="0%" stopColor={link.source.paint} />
-                    <stop offset="100%" stopColor={link.target.paint} />
-                  </linearGradient>
-                ))}
-              </defs>
-
-              {links.map((link) => {
-                const isLinkHovered = hoveredLinkId === link.id;
-                const matchesActiveNode =
-                  activeNodeId != null &&
-                  (link.source.id === activeNodeId ||
-                    link.target.id === activeNodeId);
-
-                let opacity = 0.2;
-                if (hoveredLinkId != null) {
-                  opacity = isLinkHovered ? 0.58 : 0.06;
-                } else if (activeNodeId != null) {
-                  opacity = matchesActiveNode ? 0.48 : 0.05;
-                }
-
-                return (
-                  <path
-                    key={link.id}
-                    d={ribbonPath(link)}
-                    fill={`url(#${gradPrefix}-${link.id})`}
-                    fillOpacity={opacity}
-                    className="cursor-pointer transition-[fill-opacity] duration-200"
-                    onMouseEnter={() => {
-                      setHoveredId(null);
-                      setHoveredLinkId(link.id);
-                    }}
-                    onMouseLeave={() => setHoveredLinkId(null)}
-                  />
-                );
-              })}
-            </svg>
+            <RibbonStage
+              links={stage1Links}
+              height={height}
+              gradPrefix={gradPrefix}
+              stageKey="s1"
+              highlightedIds={highlightedIds}
+              hoveredLinkId={hoveredLinkId}
+              onHoverLink={(id) => {
+                if (id) setHoveredId(null);
+                setHoveredLinkId(id);
+              }}
+              onSelectTarget={toggleSelect}
+            />
 
             <SankeyBarColumn
-              nodes={rightNodes}
+              nodes={groupNodes}
+              height={height}
               activeNodeId={activeNodeId}
+              highlightedIds={highlightedIds}
               onSelect={toggleSelect}
-              onHover={(id) => {
-                if (id) setHoveredLinkId(null);
-                setHoveredId(id);
+              onHover={hoverNode}
+              sideLabels={{ baseCurrency, selectedId }}
+            />
+
+            <RibbonStage
+              links={stage2Links}
+              height={height}
+              gradPrefix={gradPrefix}
+              stageKey="s2"
+              highlightedIds={highlightedIds}
+              hoveredLinkId={hoveredLinkId}
+              onHoverLink={(id) => {
+                if (id) setHoveredId(null);
+                setHoveredLinkId(id);
               }}
+              onSelectTarget={toggleSelect}
+            />
+
+            <SankeyBarColumn
+              nodes={leafNodes}
+              height={height}
+              activeNodeId={activeNodeId}
+              highlightedIds={highlightedIds}
+              onSelect={toggleSelect}
+              onHover={hoverNode}
             />
 
             <SankeyLabelColumn
-              nodes={rightNodes}
+              nodes={leafNodes}
               align="left"
+              height={height}
+              compact
               activeNodeId={activeNodeId}
               selectedId={selectedId}
+              highlightedIds={highlightedIds}
               baseCurrency={baseCurrency}
               onSelect={toggleSelect}
-              onHover={(id) => {
-                if (id) setHoveredLinkId(null);
-                setHoveredId(id);
-              }}
+              onHover={hoverNode}
             />
           </div>
 
@@ -511,13 +756,13 @@ export function DashboardCashFlow({ data }: { data: DashboardCashFlowData }) {
               {activeLink ? (
                 <>
                   <span className="font-medium text-foreground">
-                    {activeLink.source.name} → {activeLink.target.name}:
+                    {activeLink.sourceNode.name} → {activeLink.targetNode.name}:
                   </span>{" "}
                   <Money amount={activeLink.amount} currency={baseCurrency} />{" "}
                   ({formatProgressPercent(
                     (activeLink.amount / period.totalFlow) * 100,
                   )}{" "}
-                  of total flow)
+                  of flow)
                 </>
               ) : activeNode ? (
                 <>
@@ -529,9 +774,7 @@ export function DashboardCashFlow({ data }: { data: DashboardCashFlowData }) {
                     (activeNode.amount / period.totalFlow) * 100,
                   )}{" "}
                   of{" "}
-                  {activeNode.kind === "income" || activeNode.kind === "reserve"
-                    ? "inflow"
-                    : "outflow"}
+                  {activeNode.kind === "income" ? "inflow" : "outflow"}
                   )
                 </>
               ) : (

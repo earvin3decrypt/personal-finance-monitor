@@ -43,6 +43,8 @@ export function MerchantIcon({
   }
 
   const isSvg = logo.src.endsWith(".svg");
+  // Fill most of the circle so brand marks stay readable at list sizes.
+  const imgSize = Math.max(14, Math.round(box * 0.72));
 
   return (
     <span
@@ -56,8 +58,8 @@ export function MerchantIcon({
       <Image
         src={logo.src}
         alt=""
-        width={size}
-        height={size}
+        width={imgSize}
+        height={imgSize}
         className="object-contain"
         unoptimized={isSvg}
         aria-hidden

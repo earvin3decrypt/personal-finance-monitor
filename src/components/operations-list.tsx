@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useState, useTransition } from "react";
 import { ChevronDown, Pencil, Search } from "lucide-react";
-import { searchExpensesAction } from "@/app/actions/expenses";
+import { listFilteredExpensesAction } from "@/app/actions/expenses";
 import { CategoryIcon, resolveCategoryIcon } from "@/components/category-icon";
 import { ExpenseEditModal } from "@/components/expense-edit-modal";
 import { useExpenseFilters } from "@/components/expense-filter-context";
@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 const RECENT_LIMIT = 6;
 
 type AccountOption = { id: number; name: string; currency: string };
+type ActivityScope = "month" | "all";
 
 export function OperationsList({
   initialOperations,
@@ -27,44 +28,72 @@ export function OperationsList({
   accounts,
   monthLabel,
   today,
+  initialScope = "month",
 }: {
   initialOperations: ExpenseOperation[];
   categories: CategoryWithChildren[];
   accounts: AccountOption[];
   monthLabel: string;
   today: string;
+  initialScope?: ActivityScope;
 }) {
   const ids = useId();
   const { categoryId, accountId, setCategoryId, setAccountId } =
     useExpenseFilters();
+  const [scope, setScope] = useState<ActivityScope>(initialScope);
   const [query, setQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<ExpenseOperation[]>([]);
-  const [hasSearched, setHasSearched] = useState(false);
+  const [remoteResults, setRemoteResults] = useState<ExpenseOperation[]>([]);
+  const [hasFetched, setHasFetched] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [editingOperation, setEditingOperation] =
     useState<ExpenseOperation | null>(null);
   const [pending, startTransition] = useTransition();
 
   const isSearching = query.trim().length > 0;
+  const useRemote = scope === "all" || isSearching;
 
   useEffect(() => {
-    const trimmed = query.trim();
-    if (!trimmed) {
-      setSearchResults([]);
-      setHasSearched(false);
+    setScope(initialScope);
+  }, [initialScope]);
+
+  useEffect(() => {
+    setShowAll(false);
+  }, [scope, categoryId, accountId]);
+
+  useEffect(() => {
+    if (!useRemote) {
+      setRemoteResults([]);
+      setHasFetched(false);
       return;
     }
 
+    let cancelled = false;
+    const delay = isSearching ? 250 : 0;
     const timer = setTimeout(() => {
       startTransition(async () => {
-        const rows = await searchExpensesAction(trimmed);
-        setSearchResults(rows);
-        setHasSearched(true);
+        const rows = await listFilteredExpensesAction({
+          query: query.trim() || undefined,
+          categoryId,
+          accountId,
+        });
+        if (cancelled) return;
+        setRemoteResults(rows);
+        setHasFetched(true);
       });
-    }, 250);
+    }, delay);
 
-    return () => clearTimeout(timer);
-  }, [query]);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    useRemote,
+    isSearching,
+    query,
+    categoryId,
+    accountId,
+    initialOperations,
+  ]);
 
   const parentOf = useMemo(() => {
     const map = new Map<number, number>();
@@ -75,18 +104,31 @@ export function OperationsList({
     return map;
   }, [categories]);
 
-  const source = isSearching ? searchResults : initialOperations;
-  const filtered = source.filter(
-    (op) =>
-      (categoryId == null ||
-        (parentOf.get(op.categoryId) ?? op.categoryId) === categoryId) &&
-      (accountId == null || op.accountId === accountId),
-  );
+  const filtered = useMemo(() => {
+    if (useRemote) return remoteResults;
+    return initialOperations.filter(
+      (op) =>
+        (categoryId == null ||
+          (parentOf.get(op.categoryId) ?? op.categoryId) === categoryId) &&
+        (accountId == null || op.accountId === accountId),
+    );
+  }, [
+    useRemote,
+    remoteResults,
+    initialOperations,
+    categoryId,
+    accountId,
+    parentOf,
+  ]);
+
   const visible = showAll ? filtered : filtered.slice(0, RECENT_LIMIT);
   const hasMore = filtered.length > RECENT_LIMIT;
   const groups = groupByDay(visible);
   const currentYear = today.slice(0, 4);
   const filtersActive = categoryId != null || accountId != null;
+  const showLoading = useRemote && pending && (!hasFetched || isSearching);
+  const showEmpty =
+    !showLoading && (useRemote ? hasFetched : true) && filtered.length === 0;
 
   return (
     <>
@@ -96,15 +138,45 @@ export function OperationsList({
         className="scroll-mt-6 overflow-hidden rounded-2xl border border-border bg-card shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-16px_rgb(0_0_0/0.1)] [border-width:0.5px]"
       >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 pt-5 pb-4">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <h2 id={`${ids}-title`} className="text-sm font-semibold">
               {isSearching ? "Search results" : "Activity"}
             </h2>
             {!isSearching && (
               <span className="rounded-md bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
-                {initialOperations.length} in {monthLabel}
+                {scope === "all"
+                  ? `${filtered.length} all time`
+                  : `${filtered.length} in ${monthLabel}`}
               </span>
             )}
+          </div>
+
+          <div
+            className="flex items-center gap-1 rounded-lg bg-muted/50 p-1"
+            role="group"
+            aria-label="Activity scope"
+          >
+            {(
+              [
+                { id: "month" as const, label: monthLabel },
+                { id: "all" as const, label: "All time" },
+              ] as const
+            ).map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                onClick={() => setScope(option.id)}
+                aria-pressed={scope === option.id}
+                className={cn(
+                  "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                  scope === option.id
+                    ? "bg-background text-foreground shadow-sm ring-1 ring-border/50"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {option.label}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -163,39 +235,52 @@ export function OperationsList({
         </div>
 
         <div className="px-3 py-2" aria-live="polite" aria-busy={pending}>
-          {isSearching && pending && (
+          {showLoading && (
             <p className="py-8 text-center text-sm text-muted-foreground">
-              Searching…
+              {isSearching ? "Searching…" : "Loading…"}
             </p>
           )}
 
-          {!(isSearching && pending) &&
-            (isSearching ? hasSearched : true) &&
-            filtered.length === 0 && (
-              <div className="py-8 text-center text-sm text-muted-foreground">
-                <p>
-                  {isSearching
-                    ? "No matching operations."
-                    : filtersActive
-                      ? "No operations match these filters this month."
+          {showEmpty && (
+            <div className="py-8 text-center text-sm text-muted-foreground">
+              <p>
+                {isSearching
+                  ? "No matching operations."
+                  : filtersActive
+                    ? scope === "all"
+                      ? "No operations match these filters."
+                      : "No operations match these filters this month."
+                    : scope === "all"
+                      ? "No operations yet."
                       : "No operations this month."}
-                </p>
-                {filtersActive && (
+              </p>
+              {filtersActive && (
+                <div className="mt-2 flex flex-wrap items-center justify-center gap-3">
+                  {scope === "month" && (
+                    <button
+                      type="button"
+                      onClick={() => setScope("all")}
+                      className="rounded-md text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/10"
+                    >
+                      Show all time
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
                       setCategoryId(null);
                       setAccountId(null);
                     }}
-                    className="mt-2 rounded-md text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/10"
+                    className="rounded-md text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/10"
                   >
                     Clear filters
                   </button>
-                )}
-              </div>
-            )}
+                </div>
+              )}
+            </div>
+          )}
 
-          {!(isSearching && pending) && groups.length > 0 && (
+          {!showLoading && groups.length > 0 && (
             <div className="space-y-3">
               {groups.map((group) => (
                 <section key={group.date} aria-label={formatDayHeading(group.date)}>
@@ -225,7 +310,7 @@ export function OperationsList({
             </div>
           )}
 
-          {hasMore && !(isSearching && pending) && (
+          {hasMore && !showLoading && (
             <div className="mt-2 border-t border-border px-2 py-2">
               <Button
                 type="button"

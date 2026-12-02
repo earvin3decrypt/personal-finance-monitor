@@ -539,3 +539,59 @@ export function searchExpenses(
 
   return rows.map(mapExpenseOperationRow);
 }
+
+export type ListFilteredExpensesParams = {
+  query?: string;
+  categoryId?: number | null;
+  accountId?: number | null;
+  limit?: number;
+};
+
+export function listFilteredExpenses({
+  query,
+  categoryId,
+  accountId,
+  limit = 500,
+}: ListFilteredExpensesParams): ExpenseOperation[] {
+  const predicates = [];
+
+  const trimmed = query?.trim() ?? "";
+  if (trimmed) {
+    const pattern = `%${trimmed}%`;
+    predicates.push(
+      or(
+        like(expenses.description, pattern),
+        like(categories.name, pattern),
+        like(subcategories.name, pattern),
+        like(accounts.name, pattern),
+      ),
+    );
+  }
+
+  if (categoryId != null) {
+    predicates.push(
+      or(
+        eq(expenses.categoryId, categoryId),
+        eq(categories.parentId, categoryId),
+      ),
+    );
+  }
+
+  if (accountId != null) {
+    predicates.push(eq(expenses.accountId, accountId));
+  }
+
+  const rows =
+    predicates.length > 0
+      ? selectOperations()
+          .where(and(...predicates))
+          .orderBy(desc(expenses.date), desc(expenses.id))
+          .limit(limit)
+          .all()
+      : selectOperations()
+          .orderBy(desc(expenses.date), desc(expenses.id))
+          .limit(limit)
+          .all();
+
+  return rows.map(mapExpenseOperationRow);
+}
