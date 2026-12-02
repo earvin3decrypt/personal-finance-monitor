@@ -1,17 +1,17 @@
 "use client";
 
-import {
-  Fragment,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import type { HoldingTradeRow } from "@/lib/holding-trade-metrics";
 import type { HoldingWithMetrics } from "@/lib/portfolio";
 import { AddHoldingModal } from "@/components/add-holding-modal";
 import { HoldingDetailPanel } from "@/components/holding-detail-panel";
+import {
+  AllocationBar,
+  allocationColor,
+  formatSignedMoney,
+  SummaryMetric,
+} from "@/components/holdings-parts";
 import { Button } from "@/components/ui";
 import { Money } from "@/components/money";
 import { formatDate, formatMoney, formatPercent } from "@/lib/format";
@@ -19,29 +19,9 @@ import { cn } from "@/lib/utils";
 
 type AccountOption = { id: number; name: string; currency: string };
 
-const ALLOCATION_COLORS = [
-  "oklch(0.74 0.1 55)",
-  "oklch(0.68 0.1 250)",
-  "oklch(0.74 0.07 230)",
-  "oklch(0.7 0.1 145)",
-  "oklch(0.72 0.09 30)",
-  "oklch(0.68 0.08 290)",
-];
-
-function allocationColor(index: number): string {
-  return ALLOCATION_COLORS[index % ALLOCATION_COLORS.length]!;
-}
-
 function symbolInitials(symbol: string): string {
   const clean = symbol.replace(/[^A-Za-z0-9]/g, "");
   return (clean.slice(0, 2) || symbol.slice(0, 2)).toUpperCase();
-}
-
-function formatSignedMoney(amount: number, currency: string): string {
-  const formatted = formatMoney(Math.abs(amount), currency);
-  if (amount > 0) return `+${formatted}`;
-  if (amount < 0) return `−${formatted}`;
-  return formatted;
 }
 
 export function PortfolioHoldingsTable({
@@ -101,7 +81,15 @@ export function PortfolioHoldingsTable({
   }, [holdings, investmentsMarketValueBase]);
 
   const legend = useMemo(
-    () => [...rows].sort((a, b) => b.weight - a.weight),
+    () =>
+      [...rows]
+        .sort((a, b) => b.weight - a.weight)
+        .map(({ holding, color, weight }) => ({
+          id: holding.id,
+          symbol: holding.symbol,
+          color,
+          weight,
+        })),
     [rows],
   );
 
@@ -224,95 +212,14 @@ export function PortfolioHoldingsTable({
           </div>
 
           {investmentsMarketValueBase > 0 && (
-            <div className="mb-6" onMouseLeave={() => setHoveredId(null)}>
-              <div className="flex h-3 items-end overflow-hidden rounded-full bg-muted">
-                {legend.map(({ holding, color, weight }) => {
-                  if (weight <= 0) return null;
-                  const hovered = hoveredId === holding.id;
-                  const filtered = filterSet.has(holding.id);
-                  const dimmed =
-                    (hoveredId != null && !hovered) ||
-                    (filterActive && !filtered);
-                  return (
-                    <button
-                      key={holding.id}
-                      type="button"
-                      aria-pressed={filtered}
-                      aria-label={`${holding.symbol}, ${weight.toFixed(1)}%`}
-                      title={`${holding.symbol} ${weight.toFixed(1)}%`}
-                      className={cn(
-                        "min-w-0 origin-bottom rounded-none transition-[opacity,height,transform] duration-200 first:rounded-l-full last:rounded-r-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
-                        hovered ? "h-3.5" : "h-3",
-                        dimmed ? "opacity-35" : "opacity-100",
-                        filtered && "ring-1 ring-inset ring-foreground/30",
-                      )}
-                      style={{
-                        width: `${Math.max(weight, 0.4)}%`,
-                        backgroundColor: color,
-                      }}
-                      onMouseEnter={() => setHoveredId(holding.id)}
-                      onFocus={() => setHoveredId(holding.id)}
-                      onBlur={() => setHoveredId(null)}
-                      onClick={() => toggleFilter(holding.id)}
-                    />
-                  );
-                })}
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                {legend.map(({ holding, color, weight }) => {
-                  const hovered = hoveredId === holding.id;
-                  const filtered = filterSet.has(holding.id);
-                  const dimmed =
-                    (hoveredId != null && !hovered) ||
-                    (filterActive && !filtered);
-                  return (
-                    <button
-                      key={holding.id}
-                      type="button"
-                      aria-pressed={filtered}
-                      aria-label={`${holding.symbol}, ${weight.toFixed(1)}%`}
-                      className={cn(
-                        "flex items-center gap-1.5 rounded-md px-1 py-0.5 text-xs transition-opacity duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
-                        dimmed ? "opacity-40" : "opacity-100",
-                        hovered || filtered
-                          ? "text-foreground"
-                          : "text-muted-foreground",
-                      )}
-                      onMouseEnter={() => setHoveredId(holding.id)}
-                      onFocus={() => setHoveredId(holding.id)}
-                      onBlur={() => setHoveredId(null)}
-                      onClick={() => toggleFilter(holding.id)}
-                    >
-                      <span
-                        className="h-2 w-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: color }}
-                        aria-hidden
-                      />
-                      <span
-                        className={cn(
-                          "font-medium",
-                          (hovered || filtered) && "text-foreground",
-                        )}
-                      >
-                        {holding.symbol}
-                      </span>
-                      <span className="tabular-nums">
-                        {weight.toFixed(1)}%
-                      </span>
-                    </button>
-                  );
-                })}
-                {filterActive && (
-                  <button
-                    type="button"
-                    onClick={() => setFilterIds([])}
-                    className="rounded-md text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                  >
-                    Show all
-                  </button>
-                )}
-              </div>
-            </div>
+            <AllocationBar
+              items={legend}
+              hoveredId={hoveredId}
+              onHover={setHoveredId}
+              filterIds={filterIds}
+              onToggleFilter={toggleFilter}
+              onClearFilter={() => setFilterIds([])}
+            />
           )}
 
           <div className="overflow-x-auto">
@@ -527,20 +434,5 @@ export function PortfolioHoldingsTable({
         onClose={() => setAddOpen(false)}
       />
     </>
-  );
-}
-
-function SummaryMetric({
-  label,
-  value,
-}: {
-  label: string;
-  value: ReactNode;
-}) {
-  return (
-    <div className="min-w-0 text-right">
-      <p className="text-[11px] text-muted-foreground">{label}</p>
-      <p className="mt-0.5 text-sm font-semibold tabular-nums">{value}</p>
-    </div>
   );
 }

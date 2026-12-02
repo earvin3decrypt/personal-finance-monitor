@@ -106,10 +106,19 @@ const NAME_ICON_HINTS: [RegExp, string][] = [
   [/dining|restaurant|food|meal/i, "utensils"],
   [/transport|train|metro|commute|travel/i, "train"],
   [/entertain|cinema|movie|leisure/i, "ticket"],
+  [/spotify|music|audio/i, "music"],
+  [/netflix|youtube|stream|tv|video/i, "tv"],
+  [/internet|wifi|fiber|broadband/i, "wifi"],
+  [/phone|mobile/i, "smartphone"],
+  [/electric|energy|gas|water|utilit/i, "zap"],
+  [/gym|fitness|sport/i, "dumbbell"],
   [/shop/i, "shopping-bag"],
   [/bank|fee/i, "landmark"],
   [/health|medical|pharma/i, "heart-pulse"],
+  [/freelance|business|consulting/i, "laptop"],
+  [/dividend|interest/i, "coins"],
   [/salary|income|work/i, "briefcase"],
+  [/saving|emergency|reserve|piggy/i, "piggy-bank"],
 ];
 
 /**

@@ -9,8 +9,9 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Calendar, Plus, Trash2, TrendingUp, X } from "lucide-react";
+import { ArrowDownUp, Calendar, Plus, Trash2, TrendingUp, X } from "lucide-react";
 import { CategoryIcon } from "@/components/category-icon";
+import { TogglePill } from "@/components/operation-form-parts";
 import { Button, Card } from "@/components/ui";
 import { formatMoney, todayISO } from "@/lib/format";
 import {
@@ -234,7 +235,7 @@ function GoalCard({
       <Money>
         {formatMoney(goal.monthlyPace, goal.currency)}/mo
       </Money>
-    ) : goal.monthContribution > 0 ? (
+    ) : goal.monthContribution !== 0 ? (
       <Money>
         {formatMoney(goal.monthContribution, goal.currency)} this month
       </Money>
@@ -310,8 +311,8 @@ function GoalCard({
         onClick={onAddMoney}
         className="mt-5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-border bg-muted/40 py-2.5 text-sm font-medium transition hover:bg-muted"
       >
-        <Plus className="h-4 w-4" />
-        Add money
+        <ArrowDownUp className="h-4 w-4" />
+        Adjust
       </button>
     </Card>
   );
@@ -477,13 +478,30 @@ function AddMoneyModal({
 }) {
   const titleId = useId();
   const symbol = currencySymbol(defaultCurrency);
+  const [direction, setDirection] = useState<"add" | "withdraw">("add");
   const [amount, setAmount] = useState("100");
+  const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
+  const parsedAmount = Number(amount);
+  const maxWithdraw = goal.current;
+  const canSubmit =
+    parsedAmount > 0 &&
+    !pending &&
+    (direction === "add" || parsedAmount <= maxWithdraw);
+
   function handleSubmit(formData: FormData) {
+    formData.set("direction", direction);
+    setError(null);
     startTransition(async () => {
-      await addSavingsContribution(formData);
-      onClose();
+      try {
+        await addSavingsContribution(formData);
+        onClose();
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Could not update balance",
+        );
+      }
     });
   }
 
@@ -499,7 +517,7 @@ function AddMoneyModal({
           <div className="min-w-0">
             <p className="truncate text-sm text-muted-foreground">{goal.name}</p>
             <h2 id={titleId} className="text-xl font-semibold">
-              Add money
+              {direction === "withdraw" ? "Withdraw" : "Add money"}
             </h2>
           </div>
         </div>
@@ -517,12 +535,37 @@ function AddMoneyModal({
         <input type="hidden" name="goalId" value={goal.id} />
         <input type="hidden" name="currency" value={defaultCurrency} />
 
+        <div
+          className="flex w-fit gap-1 rounded-full bg-muted p-0.5"
+          role="group"
+          aria-label="Adjustment type"
+        >
+          <TogglePill
+            active={direction === "add"}
+            onClick={() => {
+              setDirection("add");
+              setError(null);
+            }}
+          >
+            Add
+          </TogglePill>
+          <TogglePill
+            active={direction === "withdraw"}
+            onClick={() => {
+              setDirection("withdraw");
+              setError(null);
+            }}
+          >
+            Withdraw
+          </TogglePill>
+        </div>
+
         <div>
           <label
             htmlFor="add-money-amount"
             className="mb-1.5 block text-sm font-medium"
           >
-            Amount to add
+            {direction === "withdraw" ? "Amount to withdraw" : "Amount to add"}
           </label>
           <div className="flex overflow-hidden rounded-xl border border-border focus-within:ring-2 focus-within:ring-primary/20">
             <span className="flex shrink-0 items-center border-r border-border bg-muted/40 px-3 text-sm tabular-nums text-muted-foreground">
@@ -534,39 +577,76 @@ function AddMoneyModal({
               type="number"
               step="0.01"
               min="0.01"
+              max={direction === "withdraw" ? maxWithdraw : undefined}
               required
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               className="min-w-0 flex-1 border-0 bg-transparent px-3 py-2.5 text-sm outline-none"
             />
           </div>
+          {direction === "withdraw" && (
+            <p className="mt-1.5 text-xs text-muted-foreground">
+              Available{" "}
+              <span className="tabular-nums">
+                {formatMoney(maxWithdraw, defaultCurrency)}
+              </span>
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap gap-2">
-          {QUICK_AMOUNTS.map((quick) => (
+          {QUICK_AMOUNTS.map((quick) => {
+            const disabled =
+              direction === "withdraw" && quick > maxWithdraw;
+            return (
+              <button
+                key={quick}
+                type="button"
+                disabled={disabled}
+                onClick={() => setAmount(String(quick))}
+                className={cn(
+                  "rounded-full border px-3 py-1.5 text-sm tabular-nums transition disabled:cursor-not-allowed disabled:opacity-40",
+                  Number(amount) === quick
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border text-muted-foreground hover:bg-muted",
+                )}
+              >
+                {symbol}
+                {quick}
+              </button>
+            );
+          })}
+          {direction === "withdraw" && maxWithdraw > 0 && (
             <button
-              key={quick}
               type="button"
-              onClick={() => setAmount(String(quick))}
-              className={cn(
-                "rounded-full border px-3 py-1.5 text-sm tabular-nums transition",
-                Number(amount) === quick
-                  ? "border-primary bg-primary/10 text-primary"
-                  : "border-border text-muted-foreground hover:bg-muted",
-              )}
+              onClick={() =>
+                setAmount(
+                  String(
+                    Math.round(maxWithdraw * 100) / 100,
+                  ),
+                )
+              }
+              className="rounded-full border border-border px-3 py-1.5 text-sm text-muted-foreground transition hover:bg-muted"
             >
-              {symbol}
-              {quick}
+              All
             </button>
-          ))}
+          )}
         </div>
+
+        {error && <p className="text-xs text-loss">{error}</p>}
 
         <button
           type="submit"
-          disabled={pending}
+          disabled={!canSubmit}
           className="w-full rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground transition hover:opacity-90 disabled:opacity-60"
         >
-          {pending ? "Adding…" : "Add to goal"}
+          {pending
+            ? direction === "withdraw"
+              ? "Withdrawing…"
+              : "Adding…"
+            : direction === "withdraw"
+              ? "Withdraw from goal"
+              : "Add to goal"}
         </button>
       </form>
     </ModalShell>

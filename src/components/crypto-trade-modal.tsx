@@ -6,7 +6,7 @@ import { lookupCrypto, POPULAR_CRYPTO } from "@/lib/crypto-symbols";
 import { SUPPORTED_CURRENCIES } from "@/lib/currencies";
 import { todayISO } from "@/lib/format";
 import { Button, Input, Label, Modal, Select } from "@/components/ui";
-import type { CryptoRow } from "@/components/crypto-list";
+import type { CryptoRow } from "@/components/crypto-holdings";
 
 export type TradeMode = "buy" | "sell";
 

@@ -50,6 +50,12 @@ export function formatPercent(value: number): string {
   return `${sign}${value.toFixed(2)}%`;
 }
 
+/** Integer progress percentage with `<1%` floor for non-zero tiny shares. */
+export function formatProgressPercent(percent: number): string {
+  if (percent > 0 && percent < 1) return "<1%";
+  return `${Math.round(percent)}%`;
+}
+
 /** Tailwind text class for a signed change (gain / loss / muted for ~0). */
 export function signedChangeClass(value: number | null | undefined): string {
   if (value == null || Number.isNaN(value) || Math.abs(value) < 0.05) {

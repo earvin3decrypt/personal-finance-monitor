@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { unstable_noStore as noStore } from "next/cache";
-import { Bell, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { db } from "@/db";
 import { categories, expenses, accounts } from "@/db/schema";
 import { desc, eq } from "drizzle-orm";
@@ -13,8 +13,6 @@ import {
   computeSnapshotTrend,
   filterMultiSeriesForRange,
 } from "@/lib/chart-data";
-import { getSavingsGoalsWithHistory } from "@/lib/savings";
-import { getBudgetsWithSpending } from "@/lib/budgets";
 import {
   displayTransactionTitle,
   formatMoney,
@@ -30,12 +28,13 @@ import {
 import { BreakdownDonut, NetWorthChart } from "@/components/charts";
 import { BREAKDOWN_COLORS, NET_WORTH_COLOR } from "@/lib/chart-colors";
 import { CategoryIcon } from "@/components/category-icon";
-import { DashboardGoals } from "@/components/dashboard-goals";
-import { DashboardMonthlyBudget } from "@/components/dashboard-monthly-budget";
+import { DashboardCashFlow } from "@/components/dashboard-cash-flow";
+import { DashboardUpcomingBills } from "@/components/dashboard-upcoming-bills";
 import { DashboardRefreshButton } from "@/components/dashboard-refresh-button";
 import { BillAlertsBell } from "@/components/bill-alerts-bell";
 import { Money } from "@/components/money";
-import { getBillAlerts } from "@/lib/bills";
+import { getBills } from "@/lib/bills";
+import { getDashboardCashFlow } from "@/lib/cash-flow";
 
 export const metadata: Metadata = {
   title: "Dashboard | Personal Finance Monitor",
@@ -49,13 +48,14 @@ export default async function DashboardPage() {
   const summary = await getPortfolioSummary();
   const history = getPortfolioHistory();
   const today = todayISO();
-  const currentMonth = today.slice(0, 7);
 
-  const [savingsGoals, billAlerts, budgets] = await Promise.all([
-    getSavingsGoalsWithHistory(),
-    getBillAlerts(),
-    getBudgetsWithSpending(currentMonth),
+  const [billsData, cashFlow] = await Promise.all([
+    getBills(),
+    getDashboardCashFlow(),
   ]);
+  const alertBills = billsData.bills.filter(
+    (b) => b.status === "overdue" || b.status === "due-soon",
+  );
 
   const recentExpenses = db
     .select({
@@ -116,42 +116,6 @@ export default async function DashboardPage() {
     (row) => row.cryptoValueBase,
   );
 
-  const topGoals = savingsGoals
-    .slice()
-    .sort((a, b) => {
-      const aDone = a.percent >= 100 ? 1 : 0;
-      const bDone = b.percent >= 100 ? 1 : 0;
-      if (aDone !== bDone) return aDone - bDone;
-      return b.percent - a.percent;
-    })
-    .slice(0, 3)
-    .map((g) => ({
-      id: g.id,
-      name: g.name,
-      icon: g.icon,
-      current: g.current,
-      target: g.target,
-      percent: g.percent,
-      currency: g.currency,
-    }));
-
-  const budgetItems = budgets
-    .slice()
-    .sort((a, b) => b.percent - a.percent)
-    .map((b) => ({
-      id: b.id,
-      name: b.parentName ? `${b.parentName} · ${b.name}` : b.name,
-      icon: b.icon,
-      color: b.color,
-      spent: b.spent,
-      limit: b.limit,
-      percent: b.percent,
-      currency: summary.baseCurrency,
-    }));
-  const totalBudgetLimit = budgets.reduce((sum, b) => sum + b.limit, 0);
-  const totalBudgetSpent = budgets.reduce((sum, b) => sum + b.spent, 0);
-  const showBudgetCompanion = topGoals.length <= 1;
-
   return (
     <>
       <PageHeader
@@ -159,7 +123,7 @@ export default async function DashboardPage() {
         description="Your net worth and recent activity"
         action={
           <div className="flex items-center gap-2">
-            <BillAlertsBell bills={billAlerts.bills} />
+            <BillAlertsBell bills={alertBills} />
             <DashboardRefreshButton />
           </div>
         }
@@ -230,12 +194,12 @@ export default async function DashboardPage() {
         </Card>
       </div>
 
+      <DashboardCashFlow data={cashFlow} />
+
       <div className="grid items-stretch gap-6 lg:grid-cols-2">
         <Card className="flex h-full flex-col">
           <div className="mb-4 flex items-center justify-between gap-2">
-            <h2 className="text-sm font-medium text-muted-foreground">
-              Recent transactions
-            </h2>
+            <h2 className="text-sm font-semibold">Recent transactions</h2>
             <Link
               href="/expenses"
               className="flex items-center gap-0.5 text-xs font-medium text-primary hover:underline"
@@ -288,21 +252,12 @@ export default async function DashboardPage() {
           )}
         </Card>
 
-        <div
-          className={`flex flex-col gap-6 ${showBudgetCompanion ? "" : "h-full"}`}
-        >
-          <div className={showBudgetCompanion ? undefined : "min-h-0 flex-1"}>
-            <DashboardGoals goals={topGoals} />
-          </div>
-          {showBudgetCompanion && (
-            <DashboardMonthlyBudget
-              budgets={budgetItems}
-              currency={summary.baseCurrency}
-              totalSpent={totalBudgetSpent}
-              totalLimit={totalBudgetLimit}
-            />
-          )}
-        </div>
+        <DashboardUpcomingBills
+          bills={billsData.bills}
+          baseCurrency={billsData.baseCurrency}
+          monthlyTotalBase={billsData.monthlyTotalBase}
+          dueInSevenDays={billsData.dueInSevenDays}
+        />
       </div>
     </>
   );

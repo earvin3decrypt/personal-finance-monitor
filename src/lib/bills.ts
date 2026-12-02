@@ -24,6 +24,8 @@ export type BillRow = {
   accountName: string | null;
   categoryId: number | null;
   categoryName: string | null;
+  categoryColor: string | null;
+  categoryIcon: string | null;
   subcategoryId: number | null;
   subcategoryName: string | null;
   status: BillStatus;
@@ -141,6 +143,8 @@ export async function getBills(): Promise<{
       subcategoryId: recurringItems.subcategoryId,
       accountName: accounts.name,
       categoryName: categories.name,
+      categoryColor: categories.color,
+      categoryIcon: categories.icon,
     })
     .from(recurringItems)
     .leftJoin(accounts, eq(recurringItems.accountId, accounts.id))
@@ -212,6 +216,8 @@ export async function getBills(): Promise<{
       accountName: row.accountName,
       categoryId: row.categoryId,
       categoryName: row.categoryName,
+      categoryColor: row.categoryColor,
+      categoryIcon: row.categoryIcon,
       subcategoryId: row.subcategoryId,
       subcategoryName: row.subcategoryId
         ? (subcategoryMap.get(row.subcategoryId) ?? null)

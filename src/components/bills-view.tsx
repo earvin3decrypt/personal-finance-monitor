@@ -21,6 +21,7 @@ import {
 } from "@/app/actions/bills";
 import { AccountBrandIcon } from "@/components/account-brand-icon";
 import { CategoryIcon, resolveCategoryIcon } from "@/components/category-icon";
+import { MerchantIcon } from "@/components/merchant-icon";
 import { Money } from "@/components/money";
 import {
   Dropdown,
@@ -328,49 +329,61 @@ function BillRowItem({
 }) {
   const canMarkPaid = !!bill.accountId && !!bill.categoryId;
 
+  const fallbackIcon = bill.categoryIcon
+    ? resolveCategoryIcon(bill.categoryIcon, bill.categoryName ?? bill.name)
+    : resolveCategoryIcon("tag", bill.name);
+
   return (
     <li className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0">
-        <p className="truncate font-medium">{bill.name}</p>
-        <p className="text-sm tabular-nums">
-          <Money>
-            {formatMoney(bill.amount, bill.currency)}
-            <span className="text-muted-foreground">
-              {" "}
-              / {bill.billingCycle === "year" ? "year" : "month"}
-            </span>
-            {bill.currency !== baseCurrency && (
-              <span className="ml-1 text-xs text-muted-foreground">
-                ({formatMoney(bill.amountBase, baseCurrency)})
+      <div className="flex min-w-0 items-start gap-3">
+        <MerchantIcon
+          name={bill.name}
+          fallbackIcon={fallbackIcon === "tag" ? "receipt" : fallbackIcon}
+          color={bill.categoryColor ?? undefined}
+          size={16}
+        />
+        <div className="min-w-0">
+          <p className="truncate font-medium">{bill.name}</p>
+          <p className="text-sm tabular-nums">
+            <Money>
+              {formatMoney(bill.amount, bill.currency)}
+              <span className="text-muted-foreground">
+                {" "}
+                / {bill.billingCycle === "year" ? "year" : "month"}
               </span>
-            )}
-          </Money>
-        </p>
-        <p
-          className={cn(
-            "mt-0.5 text-xs",
-            bill.status === "overdue" && "font-medium text-loss",
-            bill.status === "due-soon" &&
-              "font-medium text-amber-600 dark:text-amber-400",
-            (bill.status === "upcoming" || bill.status === "ended") &&
-              "text-muted-foreground",
-          )}
-        >
-          {dueLabel(bill)}
-          {bill.status !== "ended" && bill.nextDueDate
-            ? ` · ${formatDate(bill.nextDueDate)}`
-            : ""}
-          {bill.endDate && bill.status !== "ended"
-            ? ` · Ends ${formatDate(bill.endDate)}`
-            : ""}
-          {bill.accountName ? ` · ${bill.accountName}` : ""}
-          {bill.categoryName ? ` · ${bill.categoryName}` : ""}
-        </p>
-        {showPayActions && !canMarkPaid && (
-          <p className="mt-1 text-xs text-muted-foreground">
-            Set an account and category to mark as paid.
+              {bill.currency !== baseCurrency && (
+                <span className="ml-1 text-xs text-muted-foreground">
+                  ({formatMoney(bill.amountBase, baseCurrency)})
+                </span>
+              )}
+            </Money>
           </p>
-        )}
+          <p
+            className={cn(
+              "mt-0.5 text-xs",
+              bill.status === "overdue" && "font-medium text-loss",
+              bill.status === "due-soon" &&
+                "font-medium text-amber-600 dark:text-amber-400",
+              (bill.status === "upcoming" || bill.status === "ended") &&
+                "text-muted-foreground",
+            )}
+          >
+            {dueLabel(bill)}
+            {bill.status !== "ended" && bill.nextDueDate
+              ? ` · ${formatDate(bill.nextDueDate)}`
+              : ""}
+            {bill.endDate && bill.status !== "ended"
+              ? ` · Ends ${formatDate(bill.endDate)}`
+              : ""}
+            {bill.accountName ? ` · ${bill.accountName}` : ""}
+            {bill.categoryName ? ` · ${bill.categoryName}` : ""}
+          </p>
+          {showPayActions && !canMarkPaid && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Set an account and category to mark as paid.
+            </p>
+          )}
+        </div>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         {showPayActions && (

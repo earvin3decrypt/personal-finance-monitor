@@ -64,12 +64,14 @@ export async function updateSavingsGoalDeadline(formData: FormData) {
 
 export async function addSavingsContribution(formData: FormData) {
   const goalId = Number(formData.get("goalId"));
-  const amount = Number(formData.get("amount"));
+  const rawAmount = Number(formData.get("amount"));
   const currency = String(formData.get("currency") ?? "EUR");
   const date = String(formData.get("date") ?? todayISO());
+  const directionRaw = String(formData.get("direction") ?? "add");
+  const direction = directionRaw === "withdraw" ? "withdraw" : "add";
   const createdAt = new Date().toISOString();
 
-  if (!goalId || !amount) throw new Error("Missing fields");
+  if (!goalId || !(rawAmount > 0)) throw new Error("Missing fields");
 
   const goal = db
     .select()
@@ -79,12 +81,28 @@ export async function addSavingsContribution(formData: FormData) {
     .all()[0];
   if (!goal) throw new Error("Goal not found");
 
+  if (direction === "withdraw" && rawAmount > goal.currentAmount) {
+    throw new Error("Cannot withdraw more than the current balance");
+  }
+
+  const signedAmount = direction === "withdraw" ? -rawAmount : rawAmount;
+  const nextCurrent =
+    direction === "withdraw"
+      ? Math.max(0, goal.currentAmount - rawAmount)
+      : goal.currentAmount + rawAmount;
+
   db.insert(savingsContributions)
-    .values({ goalId, amount, currency, date, createdAt })
+    .values({
+      goalId,
+      amount: signedAmount,
+      currency,
+      date,
+      createdAt,
+    })
     .run();
 
   db.update(savingsGoals)
-    .set({ currentAmount: goal.currentAmount + amount })
+    .set({ currentAmount: nextCurrent })
     .where(eq(savingsGoals.id, goalId))
     .run();
 

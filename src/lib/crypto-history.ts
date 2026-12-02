@@ -82,16 +82,28 @@ function getOpeningCryptoTrades(): CryptoTradeRow[] {
   }));
 }
 
-export function getCryptoTradeHistory(limit = 50): CryptoTradeRow[] {
-  const merged = [
-    ...getExpenseCryptoTrades(),
-    ...getOpeningCryptoTrades(),
-  ].sort((a, b) => {
-    if (a.date !== b.date) return b.date.localeCompare(a.date);
-    return b.id - a.id;
-  });
+function allCryptoTradesSorted(): CryptoTradeRow[] {
+  return [...getExpenseCryptoTrades(), ...getOpeningCryptoTrades()].sort(
+    (a, b) => {
+      if (a.date !== b.date) return b.date.localeCompare(a.date);
+      return b.id - a.id;
+    },
+  );
+}
 
-  return merged.slice(0, limit);
+export function getCryptoTradeHistory(limit = 50): CryptoTradeRow[] {
+  return allCryptoTradesSorted().slice(0, limit);
+}
+
+/** All crypto trades grouped by uppercase symbol, newest first. */
+export function getCryptoTradesBySymbol(): Record<string, CryptoTradeRow[]> {
+  const bySymbol: Record<string, CryptoTradeRow[]> = {};
+  for (const trade of allCryptoTradesSorted()) {
+    const key = trade.symbol.toUpperCase();
+    if (!bySymbol[key]) bySymbol[key] = [];
+    bySymbol[key].push(trade);
+  }
+  return bySymbol;
 }
 
 /** Earliest buy date per symbol across opening trades and expense buys. */

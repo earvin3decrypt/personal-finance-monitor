@@ -60,11 +60,13 @@ export function AccountTransferModal({
   transfer,
   open,
   onClose,
+  defaultFromId,
 }: {
   accounts: AccountRow[];
   transfer?: TransferHistoryRow | null;
   open: boolean;
   onClose: () => void;
+  defaultFromId?: number;
 }) {
   const isEditing = transfer != null;
   const [pending, startTransition] = useTransition();
@@ -107,15 +109,24 @@ export function AccountTransferModal({
       setDate(transfer.date);
       setNote(transfer.note ?? "");
     } else {
-      setFromId(accounts[0]?.id ?? "");
-      setToId(accounts[1]?.id ?? accounts[0]?.id ?? "");
+      const preferredFrom =
+        defaultFromId != null &&
+        accounts.some((a) => a.id === defaultFromId)
+          ? defaultFromId
+          : (accounts[0]?.id ?? "");
+      const destination =
+        accounts.find((a) => a.id !== preferredFrom)?.id ??
+        accounts[0]?.id ??
+        "";
+      setFromId(preferredFrom);
+      setToId(destination);
       setSentAmount("");
       setReceivedAmount("");
       setDate(todayISO());
       setNote("");
     }
     setError(null);
-  }, [open, accounts, transfer]);
+  }, [open, accounts, transfer, defaultFromId]);
 
   function handleSubmit(formData: FormData) {
     setError(null);

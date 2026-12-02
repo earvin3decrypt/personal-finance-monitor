@@ -6,12 +6,18 @@ import { getPortfolioSummary } from "@/lib/portfolio";
 import {
   getCryptoFirstPurchaseDates,
   getCryptoTradeHistory,
+  getCryptoTradesBySymbol,
 } from "@/lib/crypto-history";
 import { getPortfolioHistory, ensureTodaySnapshot } from "@/lib/snapshot";
 import { buildCryptoChartData } from "@/lib/chart-data";
-import { formatMoney, todayISO } from "@/lib/format";
-import { Card, PageHeader, StatCard, Button } from "@/components/ui";
-import { CryptoSection } from "@/components/crypto-section";
+import { todayISO } from "@/lib/format";
+import {
+  Card,
+  OfflineBanner,
+  PageHeader,
+  Button,
+} from "@/components/ui";
+import { CryptoHoldingsTable } from "@/components/crypto-holdings";
 import { CryptoTradeHistory } from "@/components/crypto-trade-history";
 import { CryptoChart } from "@/components/charts";
 import { refreshMarketData } from "@/app/actions/settings";
@@ -50,11 +56,12 @@ export default async function CryptoPage() {
     }));
 
   const tradeHistory = getCryptoTradeHistory();
+  const tradesBySymbol = getCryptoTradesBySymbol();
 
   const chartData = buildCryptoChartData(
     history,
     summary.cryptoTotalBase,
-    todayISO()
+    todayISO(),
   );
 
   return (
@@ -70,44 +77,27 @@ export default async function CryptoPage() {
           </form>
         }
       />
-
-      <div className="mb-8 grid gap-4 sm:grid-cols-2">
-        <StatCard
-          label="Crypto total"
-          value={formatMoney(summary.cryptoTotalBase, summary.baseCurrency)}
-        />
-        <StatCard
-          label="Net worth"
-          value={formatMoney(summary.netWorthBase, summary.baseCurrency)}
-          sub="Includes cash, investments, and crypto"
-        />
-      </div>
+      <OfflineBanner
+        fxStale={summary.fxStale}
+        pricesStale={summary.pricesStale}
+      />
 
       <Card className="mb-8 flex flex-col">
-        <CryptoChart
-          data={chartData}
-          currency={summary.baseCurrency}
+        <CryptoChart data={chartData} currency={summary.baseCurrency} />
+      </Card>
+
+      <Card className="mb-8">
+        <CryptoHoldingsTable
+          holdings={holdings}
+          tradesBySymbol={tradesBySymbol}
+          accounts={accountOptions}
+          baseCurrency={summary.baseCurrency}
+          cryptoTotalBase={summary.cryptoTotalBase}
+          netWorthBase={summary.netWorthBase}
         />
       </Card>
 
       <Card>
-        <h2 className="mb-1 text-sm font-medium text-muted-foreground">
-          Holdings
-        </h2>
-        <p className="mb-4 text-xs text-muted-foreground">
-          Buy or sell to update quantity and cost basis. Trades are logged under
-          Crypto in Expenses without changing account balances.
-        </p>
-        <CryptoSection
-          holdings={holdings}
-          accounts={accountOptions}
-          baseCurrency={summary.baseCurrency}
-          fxStale={summary.fxStale}
-          pricesStale={summary.pricesStale}
-        />
-      </Card>
-
-      <Card className="mt-8">
         <CryptoTradeHistory trades={tradeHistory} />
       </Card>
     </>

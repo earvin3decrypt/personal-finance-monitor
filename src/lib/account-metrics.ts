@@ -1,10 +1,22 @@
 import { db } from "@/db";
 import { accountTransfers, accounts, expenses } from "@/db/schema";
+import { alias } from "drizzle-orm/sqlite-core";
+import { desc, eq } from "drizzle-orm";
 import { todayISO } from "@/lib/format";
 
 export type AccountLineMetrics = {
+  change30dAmount: number;
   change30dPercent: number | null;
   lastActivityDate: string | null;
+};
+
+export type AccountActivityRow = {
+  id: string;
+  kind: "transfer-in" | "transfer-out";
+  label: string;
+  amount: number;
+  currency: string;
+  date: string;
 };
 
 function daysAgoISO(days: number, today = todayISO()): string {
@@ -20,7 +32,7 @@ function maxDate(a: string | null, b: string | null): string | null {
 }
 
 /**
- * Per-account 30-day balance change (%) and last activity date.
+ * Per-account 30-day balance change (amount + %) and last activity date.
  * Change is reconstructed from expenses + transfers over the last 30 days.
  * Last activity is the latest expense/transfer date, falling back to updatedAt.
  */
@@ -31,6 +43,7 @@ export function getAccountLineMetrics(
   const result = new Map<number, AccountLineMetrics>();
   for (const a of accountRows) {
     result.set(a.id, {
+      change30dAmount: 0,
       change30dPercent: null,
       lastActivityDate: a.updatedAt.slice(0, 10),
     });
@@ -108,6 +121,7 @@ export function getAccountLineMetrics(
     const change = netChange.get(a.id) ?? 0;
     const pastBalance = a.balance - change;
     const metrics = result.get(a.id)!;
+    metrics.change30dAmount = change;
 
     if (Math.abs(pastBalance) < 0.005) {
       metrics.change30dPercent =
@@ -131,4 +145,78 @@ export function getAllAccountLineMetrics(daysBack = 30) {
     .from(accounts)
     .all();
   return getAccountLineMetrics(rows, daysBack);
+}
+
+/**
+ * Recent transfers for each account, newest first.
+ * Expenses and income are not included — those live on the Expenses page.
+ */
+export function getRecentAccountActivity(
+  accountIds: number[],
+  limit = 3,
+): Record<number, AccountActivityRow[]> {
+  const byAccount: Record<number, AccountActivityRow[]> = {};
+  for (const id of accountIds) byAccount[id] = [];
+  if (accountIds.length === 0) return byAccount;
+
+  const idSet = new Set(accountIds);
+
+  const fromAccounts = alias(accounts, "from_accounts");
+  const toAccounts = alias(accounts, "to_accounts");
+
+  const transferRows = db
+    .select({
+      id: accountTransfers.id,
+      fromAccountId: accountTransfers.fromAccountId,
+      toAccountId: accountTransfers.toAccountId,
+      fromAccountName: fromAccounts.name,
+      toAccountName: toAccounts.name,
+      sentAmount: accountTransfers.sentAmount,
+      sentCurrency: accountTransfers.sentCurrency,
+      receivedAmount: accountTransfers.receivedAmount,
+      receivedCurrency: accountTransfers.receivedCurrency,
+      date: accountTransfers.date,
+      note: accountTransfers.note,
+    })
+    .from(accountTransfers)
+    .innerJoin(
+      fromAccounts,
+      eq(accountTransfers.fromAccountId, fromAccounts.id),
+    )
+    .innerJoin(toAccounts, eq(accountTransfers.toAccountId, toAccounts.id))
+    .orderBy(desc(accountTransfers.date), desc(accountTransfers.id))
+    .all();
+
+  for (const row of transferRows) {
+    if (idSet.has(row.fromAccountId)) {
+      byAccount[row.fromAccountId]!.push({
+        id: `tr-out-${row.id}`,
+        kind: "transfer-out",
+        label: row.note?.trim() || `To ${row.toAccountName}`,
+        amount: -row.sentAmount,
+        currency: row.sentCurrency,
+        date: row.date,
+      });
+    }
+    if (idSet.has(row.toAccountId)) {
+      byAccount[row.toAccountId]!.push({
+        id: `tr-in-${row.id}`,
+        kind: "transfer-in",
+        label: row.note?.trim() || `From ${row.fromAccountName}`,
+        amount: row.receivedAmount,
+        currency: row.receivedCurrency,
+        date: row.date,
+      });
+    }
+  }
+
+  for (const id of accountIds) {
+    byAccount[id]!.sort((a, b) => {
+      if (a.date !== b.date) return b.date.localeCompare(a.date);
+      return b.id.localeCompare(a.id);
+    });
+    byAccount[id] = byAccount[id]!.slice(0, limit);
+  }
+
+  return byAccount;
 }

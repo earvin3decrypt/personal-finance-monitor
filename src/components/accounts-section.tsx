@@ -1,27 +1,36 @@
 "use client";
 
 import { useState } from "react";
-import { Button, OfflineBanner } from "@/components/ui";
-import { AccountList, type AccountRow } from "@/components/account-list";
+import { Card, OfflineBanner } from "@/components/ui";
+import {
+  AccountsHoldingsTable,
+  type AccountRow,
+} from "@/components/account-list";
 import { AccountEditModal } from "@/components/account-edit-modal";
 import { AccountTransferModal } from "@/components/account-transfer-modal";
 import { AccountTransferHistory } from "@/components/account-transfer-history";
+import type { AccountActivityRow } from "@/lib/account-metrics";
 import type { TransferHistoryRow } from "@/lib/transfers";
 
 export function AccountsSection({
   accounts,
   transfers,
+  activityByAccount,
   baseCurrency,
+  cashTotalBase,
   fxStale,
 }: {
   accounts: AccountRow[];
   transfers: TransferHistoryRow[];
+  activityByAccount: Record<number, AccountActivityRow[]>;
   baseCurrency: string;
+  cashTotalBase: number;
   fxStale?: boolean;
 }) {
   const [editingAccount, setEditingAccount] = useState<AccountRow | null>(null);
   const [isAdding, setIsAdding] = useState(false);
   const [isTransferring, setIsTransferring] = useState(false);
+  const [transferFromId, setTransferFromId] = useState<number | null>(null);
   const [editingTransfer, setEditingTransfer] =
     useState<TransferHistoryRow | null>(null);
   const [addDefaultType, setAddDefaultType] = useState<
@@ -33,43 +42,33 @@ export function AccountsSection({
     setIsAdding(true);
   }
 
+  function openTransfer(fromId?: number) {
+    setTransferFromId(fromId ?? null);
+    setIsTransferring(true);
+  }
+
+  function closeTransfer() {
+    setIsTransferring(false);
+    setTransferFromId(null);
+  }
+
   return (
     <>
-      <div className="mb-4 flex flex-wrap justify-end gap-2">
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={() => setIsTransferring(true)}
-          disabled={accounts.length < 2}
-          title={
-            accounts.length < 2
-              ? "Add at least two accounts to transfer"
-              : "Transfer between accounts"
-          }
-        >
-          Transfer
-        </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={() => openAddAccount("cash")}
-        >
-          Add cash
-        </Button>
-        <Button type="button" onClick={() => openAddAccount("checking")}>
-          Add account
-        </Button>
-      </div>
-
       <OfflineBanner fxStale={fxStale} />
 
-      <div className="mt-6 space-y-6">
-        <AccountList
+      <Card className="mb-8 mt-6">
+        <AccountsHoldingsTable
           accounts={accounts}
+          activityByAccount={activityByAccount}
           baseCurrency={baseCurrency}
+          cashTotalBase={cashTotalBase}
           onEdit={setEditingAccount}
+          onAddAccount={() => openAddAccount("checking")}
+          onAddCash={() => openAddAccount("cash")}
+          onTransfer={() => openTransfer()}
+          onTransferFrom={(accountId) => openTransfer(accountId)}
         />
-      </div>
+      </Card>
 
       <AccountTransferHistory
         transfers={transfers}
@@ -90,7 +89,8 @@ export function AccountsSection({
       <AccountTransferModal
         accounts={accounts}
         open={isTransferring}
-        onClose={() => setIsTransferring(false)}
+        defaultFromId={transferFromId ?? undefined}
+        onClose={closeTransfer}
       />
 
       <AccountTransferModal
