@@ -565,6 +565,24 @@ function CryptoDetailPanel({
           }
         />
         <CompactStat
+          label="Current price"
+          value={
+            holding.currentPrice != null ? (
+              <>
+                <Money
+                  amount={holding.currentPrice}
+                  currency={priceCurrency}
+                />
+                {holding.priceStale && (
+                  <span className="ml-1 text-xs text-amber-600">*</span>
+                )}
+              </>
+            ) : (
+              "—"
+            )
+          }
+        />
+        <CompactStat
           label="Market value"
           value={
             marketValue != null ? (

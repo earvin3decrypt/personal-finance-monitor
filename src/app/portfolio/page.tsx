@@ -6,14 +6,9 @@ import { getPortfolioSummary } from "@/lib/portfolio";
 import { ensureTodaySnapshot, getPortfolioHistory } from "@/lib/snapshot";
 import { buildInvestmentsChartData } from "@/lib/chart-data";
 import { todayISO } from "@/lib/format";
-import {
-  Card,
-  OfflineBanner,
-  PageHeader,
-  Button,
-} from "@/components/ui";
+import { Card, OfflineBanner, PageHeader } from "@/components/ui";
 import { InvestmentsChart } from "@/components/charts";
-import { refreshMarketData } from "@/app/actions/settings";
+import { DashboardRefreshButton } from "@/components/dashboard-refresh-button";
 import { PortfolioHoldingsTable } from "@/components/portfolio-holdings";
 import { DividendsBoard } from "@/components/dividends-board";
 import { getTradesForHoldings } from "@/lib/holding-trades";
@@ -50,17 +45,12 @@ export default async function PortfolioPage() {
     <>
       <PageHeader
         title="Portfolio"
-        action={
-          <form action={refreshMarketData}>
-            <Button type="submit" variant="secondary">
-              Refresh prices
-            </Button>
-          </form>
-        }
+        action={<DashboardRefreshButton />}
       />
       <OfflineBanner
         fxStale={summary.fxStale}
         pricesStale={summary.pricesStale}
+        refreshAction={<DashboardRefreshButton />}
       />
 
       <Card className="mb-8 flex flex-col">

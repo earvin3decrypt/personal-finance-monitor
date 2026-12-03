@@ -19,14 +19,7 @@ export default async function GoalsPage() {
   const categoryTree = getCategoryTree();
 
   return (
-    <div className="mx-auto max-w-6xl">
-      <header className="mb-8">
-        <h1 className="text-2xl font-bold tracking-tight">Budgets</h1>
-        <p className="mt-1 text-muted-foreground">
-          Limit spending by category
-        </p>
-      </header>
-
+    <div className="pb-20">
       <GoalsView
         budgets={budgets}
         categoryTree={categoryTree}

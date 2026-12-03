@@ -30,7 +30,7 @@ import {
   forceDatabaseBackup,
 } from "@/app/actions/settings";
 import { getDatabasePath } from "@/db";
-import { getBackupsDir, listBackups } from "@/lib/backups";
+import { getBackupsDir, listBackups, pruneBackups } from "@/lib/backups";
 import { listCategorizationRules } from "@/lib/categorization";
 import { resolveProjectDatabasePath } from "@/lib/db-path";
 import { listAllDatabaseStats } from "@/lib/db-preserve";
@@ -56,6 +56,7 @@ export default function SettingsPage() {
     (d) => path.resolve(d.path) === path.resolve(activePath),
   );
   const backupsDir = getBackupsDir();
+  pruneBackups();
   const backups = listBackups();
   const today = todayISO();
   const newestBackup = backups[0];
@@ -154,7 +155,7 @@ export default function SettingsPage() {
           <h2 className="mb-2 font-medium">Your data</h2>
           <p className="mb-4 text-sm text-muted-foreground">
             Saved on this Mac. Updating the app does not erase it. A backup is
-            made automatically each day (kept 30 days).
+            made automatically each day (3 most recent kept).
           </p>
           <p className="mb-1 text-sm">
             {activeStats

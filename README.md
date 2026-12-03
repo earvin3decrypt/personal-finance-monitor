@@ -34,7 +34,7 @@ Data lives in Application Support, not inside the app, so updating the `.dmg` do
 
 ### Backups and export
 
-Daily SQLite backups are stored next to the active database in a `backups/` folder (`sqlite-YYYY-MM-DD.db`), kept for 30 days. The Mac app also refreshes the daily backup on a timer while running. From **Settings → Database** you can **Backup now**, **Restore** a dated backup, or **Download CSV export** (zip with operations, accounts, holdings, and bills).
+Daily SQLite backups are stored next to the active database in a `backups/` folder (`sqlite-YYYY-MM-DD.db`); only the 3 most recent are kept. The Mac app also refreshes the daily backup on a timer while running. From **Settings → Database** you can **Backup now**, **Restore** a dated backup, or **Download CSV export** (zip with operations, accounts, holdings, and bills).
 
 | How you run | Backups folder |
 |-------------|----------------|

@@ -19,7 +19,7 @@ export default async function SavingsPage() {
   const overview = await getSavingsOverview(goals);
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="pb-20">
       <SavingsView
         goals={goals}
         overview={overview}

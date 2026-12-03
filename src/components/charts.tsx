@@ -16,7 +16,7 @@ import {
   Bar,
   Legend,
 } from "recharts";
-import { formatCompactMoney, formatMoney } from "@/lib/format";
+import { formatCompactMoney, formatMoney, formatPercent } from "@/lib/format";
 import {
   allocateRoundedPercents,
   type ChartRange,
@@ -29,11 +29,19 @@ import {
   yAxisDomain,
 } from "@/lib/chart-data";
 import { Money } from "@/components/money";
+import { formatSignedMoney } from "@/components/holdings-parts";
 import { BREAKDOWN_COLORS, NET_WORTH_COLOR } from "@/lib/chart-colors";
+import { cn } from "@/lib/utils";
 
 export { BREAKDOWN_COLORS, NET_WORTH_COLOR };
 
 const DISPLAY_RANGES: ChartRange[] = ["1M", "3M", "6M", "1Y"];
+const NET_WORTH_SERIES_KEYS = [
+  "total",
+  "cash",
+  "investments",
+  "crypto",
+] as const;
 
 export function useChartTheme() {
   const [theme, setTheme] = useState({
@@ -349,6 +357,25 @@ export function NetWorthChart({
     return values;
   }, [filtered, visible]);
 
+  const delta = useMemo(() => {
+    if (filtered.length < 2) return null;
+    const start = filtered[0]!;
+    const end = filtered[filtered.length - 1]!;
+    let startSum = 0;
+    let endSum = 0;
+    for (const key of NET_WORTH_SERIES_KEYS) {
+      if (!visible[key]) continue;
+      startSum += start[key];
+      endSum += end[key];
+    }
+    const amount = endSum - startSum;
+    const percent =
+      Math.abs(startSum) < 0.005
+        ? null
+        : (amount / Math.abs(startSum)) * 100;
+    return { amount, percent };
+  }, [filtered, visible]);
+
   const domain = yAxisDomain(
     visibleValues.length > 0 ? visibleValues : filtered.map((d) => d.total),
   );
@@ -388,9 +415,28 @@ export function NetWorthChart({
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-medium text-muted-foreground">
-          {title}
-        </h2>
+        <div className="min-w-0">
+          <h2 className="text-sm font-medium text-muted-foreground">
+            {title}
+          </h2>
+          {delta && (
+            <p
+              className={cn(
+                "mt-1.5 text-xs tabular-nums",
+                delta.amount > 0
+                  ? "text-gain"
+                  : delta.amount < 0
+                    ? "text-loss"
+                    : undefined,
+              )}
+            >
+              <Money>{formatSignedMoney(delta.amount, currency)}</Money>
+              {delta.percent != null && (
+                <span className="ml-1">({formatPercent(delta.percent)})</span>
+              )}
+            </p>
+          )}
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           {(Object.keys(visible) as Array<keyof typeof visible>).map((key) => (
             <button

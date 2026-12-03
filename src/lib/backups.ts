@@ -5,7 +5,7 @@ import { resolveDatabasePath } from "@/lib/db-path";
 import { todayISO } from "@/lib/format";
 
 const BACKUP_RE = /^sqlite-(\d{4}-\d{2}-\d{2})\.db$/;
-const DEFAULT_KEEP_DAYS = 30;
+const DEFAULT_KEEP_COUNT = 3;
 
 export type BackupInfo = {
   path: string;
@@ -86,16 +86,11 @@ export function listBackups(): BackupInfo[] {
 }
 
 /**
- * Delete dated backup files older than keepDays (by filename date, not mtime).
+ * Keep only the newest keepCount dated backups; delete the rest.
  */
-export function pruneBackups(keepDays = DEFAULT_KEEP_DAYS): number {
-  const cutoff = new Date(`${todayISO()}T00:00:00`);
-  cutoff.setDate(cutoff.getDate() - keepDays);
-  const cutoffIso = cutoff.toISOString().slice(0, 10);
-
+export function pruneBackups(keepCount = DEFAULT_KEEP_COUNT): number {
   let pruned = 0;
-  for (const item of listBackups()) {
-    if (item.date >= cutoffIso) continue;
+  for (const item of listBackups().slice(Math.max(0, keepCount))) {
     try {
       fs.unlinkSync(item.path);
       pruned += 1;

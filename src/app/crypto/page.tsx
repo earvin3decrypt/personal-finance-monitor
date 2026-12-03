@@ -11,16 +11,11 @@ import {
 import { getPortfolioHistory, ensureTodaySnapshot } from "@/lib/snapshot";
 import { buildCryptoChartData } from "@/lib/chart-data";
 import { todayISO } from "@/lib/format";
-import {
-  Card,
-  OfflineBanner,
-  PageHeader,
-  Button,
-} from "@/components/ui";
+import { Card, OfflineBanner, PageHeader } from "@/components/ui";
 import { CryptoHoldingsTable } from "@/components/crypto-holdings";
 import { CryptoTradeHistory } from "@/components/crypto-trade-history";
 import { CryptoChart } from "@/components/charts";
-import { refreshMarketData } from "@/app/actions/settings";
+import { DashboardRefreshButton } from "@/components/dashboard-refresh-button";
 
 export const dynamic = "force-dynamic";
 
@@ -69,17 +64,12 @@ export default async function CryptoPage() {
       <PageHeader
         title="Crypto"
         description="Track coins and include them in your net worth"
-        action={
-          <form action={refreshMarketData}>
-            <Button type="submit" variant="secondary">
-              Refresh prices
-            </Button>
-          </form>
-        }
+        action={<DashboardRefreshButton />}
       />
       <OfflineBanner
         fxStale={summary.fxStale}
         pricesStale={summary.pricesStale}
+        refreshAction={<DashboardRefreshButton />}
       />
 
       <Card className="mb-8 flex flex-col">

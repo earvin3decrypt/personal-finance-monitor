@@ -1,21 +1,29 @@
 "use client";
 
-import { useEffect, useId, useState, useTransition } from "react";
-import { ChevronRight, Pencil, Plus, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import { ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { CategoryIcon, safeHexColor } from "@/components/category-icon";
-import { Button } from "@/components/ui";
+import { Money } from "@/components/money";
+import {
+  Button,
+  Card,
+  Input,
+  Label,
+  Modal,
+  Select,
+  StatCard,
+} from "@/components/ui";
+import {
+  deleteBudget,
+  rolloverAllBudgets,
+  rolloverBudget,
+  saveBudget,
+} from "@/app/actions/budgets";
 import { pastelHex } from "@/lib/chart-colors";
 import { formatMoney } from "@/lib/format";
-import {
-  saveBudget,
-  deleteBudget,
-  rolloverBudget,
-  rolloverAllBudgets,
-} from "@/app/actions/budgets";
 import { cn } from "@/lib/utils";
 import type { CategoryWithChildren } from "@/lib/categories";
 import type { BudgetWithSpending } from "@/lib/budgets";
-import { Money } from "@/components/money";
 
 type BudgetRow = BudgetWithSpending;
 
@@ -50,28 +58,15 @@ function renewLabel(month: string): string {
   return `Renews in ${daysLeft} days`;
 }
 
-export function GoalsView({
-  budgets,
-  categoryTree,
-  defaultCurrency,
-  month,
-}: {
-  budgets: BudgetRow[];
-  categoryTree: CategoryWithChildren[];
-  defaultCurrency: string;
-  month: string;
-}) {
-  return (
-    <BudgetColumn
-      budgets={budgets}
-      categoryTree={categoryTree}
-      defaultCurrency={defaultCurrency}
-      month={month}
-    />
-  );
+function monthLabel(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  return new Intl.DateTimeFormat("en-GB", {
+    month: "long",
+    year: "numeric",
+  }).format(new Date(y, m - 1, 1));
 }
 
-function BudgetColumn({
+export function GoalsView({
   budgets,
   categoryTree,
   defaultCurrency,
@@ -99,6 +94,26 @@ function BudgetColumn({
     }).format(d);
   })();
 
+  const stats = useMemo(() => {
+    const totalBudgeted = budgets.reduce((sum, b) => sum + b.limit, 0);
+    const totalSpent = budgets.reduce((sum, b) => sum + b.spent, 0);
+    const totalCarried = budgets.reduce((sum, b) => sum + b.carriedIn, 0);
+    const remaining = totalBudgeted - totalSpent;
+    const percentUsed =
+      totalBudgeted > 0 ? (totalSpent / totalBudgeted) * 100 : 0;
+    const overCount = budgets.filter((b) => b.spent > b.limit).length;
+    const onTrack = budgets.length - overCount;
+    return {
+      totalBudgeted,
+      totalSpent,
+      totalCarried,
+      remaining,
+      percentUsed,
+      overCount,
+      onTrack,
+    };
+  }, [budgets]);
+
   useEffect(() => {
     if (selectedId != null && !budgets.some((b) => b.id === selectedId)) {
       setSelectedId(null);
@@ -107,21 +122,25 @@ function BudgetColumn({
 
   return (
     <div>
-      <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
+      <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold">To spend less</h2>
-          <p className="text-sm text-muted-foreground">Set a limit on spending</p>
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            Money
+          </p>
+          <h1 className="mt-1 text-2xl font-bold tracking-[-0.02em]">
+            Budgets
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Limit spending by category
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {rollableCount > 0 && (
             <form action={rolloverAllBudgets}>
               <input type="hidden" name="targetMonth" value={month} />
-              <button
-                type="submit"
-                className="rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-medium transition hover:bg-muted"
-              >
+              <Button type="submit" variant="secondary">
                 Roll all from {previousMonthLabel} ({rollableCount})
-              </button>
+              </Button>
             </form>
           )}
           <Button type="button" onClick={() => setCreateOpen(true)}>
@@ -131,8 +150,82 @@ function BudgetColumn({
         </div>
       </header>
 
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard
+          label="Total budgeted"
+          value={
+            <Money amount={stats.totalBudgeted} currency={defaultCurrency} />
+          }
+          sub={
+            <>
+              {budgets.length}{" "}
+              {budgets.length === 1 ? "category" : "categories"} ·{" "}
+              {monthLabel(month)}
+              {stats.totalCarried > 0 ? (
+                <>
+                  {" "}
+                  ·{" "}
+                  <Money
+                    amount={stats.totalCarried}
+                    currency={defaultCurrency}
+                  />{" "}
+                  carried in
+                </>
+              ) : null}
+            </>
+          }
+        />
+        <StatCard
+          label="Spent"
+          value={
+            <Money amount={stats.totalSpent} currency={defaultCurrency} />
+          }
+          sub={
+            <span
+              className={cn(
+                stats.percentUsed > 100 ? "text-loss" : undefined,
+              )}
+            >
+              {Math.round(stats.percentUsed)}% of budget
+            </span>
+          }
+        />
+        <StatCard
+          label="Remaining"
+          value={
+            <span
+              className={cn(
+                stats.remaining >= 0 ? "text-gain" : "text-loss",
+              )}
+            >
+              <Money
+                amount={Math.abs(stats.remaining)}
+                currency={defaultCurrency}
+              />
+              {stats.remaining < 0 ? " over" : null}
+            </span>
+          }
+          sub={renewLabel(month)}
+        />
+        <StatCard
+          label="On track"
+          value={
+            budgets.length === 0
+              ? "—"
+              : `${stats.onTrack} / ${budgets.length}`
+          }
+          sub={
+            stats.overCount > 0
+              ? `${stats.overCount} over limit`
+              : budgets.length > 0
+                ? "All within limit"
+                : "No budgets yet"
+          }
+        />
+      </div>
+
       {budgets.length === 0 ? (
-        <div className="rounded-2xl border border-border bg-card py-12 text-center shadow-sm">
+        <Card className="py-12 text-center">
           <p className="text-sm text-muted-foreground">
             No budgets yet. Create your first limit to start tracking spending.
           </p>
@@ -144,7 +237,7 @@ function BudgetColumn({
             <Plus className="h-4 w-4" />
             New budget
           </Button>
-        </div>
+        </Card>
       ) : (
         <>
           <div className="mb-6 grid gap-4 sm:grid-cols-2">
@@ -165,7 +258,7 @@ function BudgetColumn({
             ))}
           </div>
 
-          {!selected && budgets.length > 0 && (
+          {!selected && (
             <p className="mb-4 text-center text-sm text-muted-foreground">
               Select a budget to view history and manage it
             </p>
@@ -183,22 +276,19 @@ function BudgetColumn({
         </>
       )}
 
-      {createOpen && (
-        <BudgetFormModal
-          categoryTree={categoryTree}
-          defaultCurrency={defaultCurrency}
-          onClose={() => setCreateOpen(false)}
-        />
-      )}
-
-      {editBudget && (
-        <BudgetFormModal
-          budget={editBudget}
-          categoryTree={categoryTree}
-          defaultCurrency={defaultCurrency}
-          onClose={() => setEditBudget(null)}
-        />
-      )}
+      <BudgetFormModal
+        open={createOpen}
+        categoryTree={categoryTree}
+        defaultCurrency={defaultCurrency}
+        onClose={() => setCreateOpen(false)}
+      />
+      <BudgetFormModal
+        open={editBudget != null}
+        budget={editBudget ?? undefined}
+        categoryTree={categoryTree}
+        defaultCurrency={defaultCurrency}
+        onClose={() => setEditBudget(null)}
+      />
     </div>
   );
 }
@@ -227,12 +317,12 @@ function BudgetCard({
     budget.previousLeftover > 0 && !budget.previousRolledIn;
 
   return (
-    <div
+    <Card
       className={cn(
-        "rounded-2xl border bg-card shadow-sm transition",
+        "overflow-hidden p-0 transition",
         selected
-          ? "border-primary/50 ring-2 ring-primary/20"
-          : "border-border hover:border-primary/30",
+          ? "border-primary/50 ring-2 ring-primary/15"
+          : "hover:border-primary/30",
       )}
     >
       <div
@@ -253,7 +343,7 @@ function BudgetCard({
           <div className="min-w-0 flex-1">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <p className="truncate font-semibold">{budget.name}</p>
+                <p className="truncate text-sm font-semibold">{budget.name}</p>
                 {budget.parentName && (
                   <p className="mt-0.5 truncate text-xs text-muted-foreground">
                     {budget.parentName}
@@ -283,7 +373,7 @@ function BudgetCard({
         </div>
 
         <div className="flex items-end justify-between gap-3">
-          <p className="text-2xl font-bold tabular-nums tracking-tight">
+          <p className="text-2xl font-semibold tabular-nums tracking-tight">
             <Money amount={budget.spent} currency={budget.currency} />
             <span className="ml-1.5 text-sm font-medium text-muted-foreground">
               <Money>
@@ -303,7 +393,8 @@ function BudgetCard({
           >
             {overBudget ? (
               <Money>
-                {formatMoney(budget.spent - budget.limit, budget.currency)} over
+                {formatMoney(budget.spent - budget.limit, budget.currency)}{" "}
+                over
               </Money>
             ) : (
               <Money>
@@ -364,43 +455,42 @@ function BudgetCard({
             <form action={rolloverBudget}>
               <input type="hidden" name="id" value={budget.id} />
               <input type="hidden" name="targetMonth" value={month} />
-              <button
-                type="submit"
-                className="w-full rounded-xl bg-primary py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90"
-              >
+              <Button type="submit" className="w-full">
                 Roll leftover from {previousMonthLabel} (
                 <Money
                   amount={budget.previousLeftover}
                   currency={budget.currency}
                 />
                 )
-              </button>
+              </Button>
             </form>
           ) : null}
 
           <div className="flex items-center justify-between gap-2">
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              className="h-8 px-2 text-xs text-primary"
               onClick={onEdit}
-              className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-primary transition hover:bg-primary/10"
             >
               <Pencil className="h-3.5 w-3.5" />
               Edit budget
-            </button>
+            </Button>
             <form action={deleteBudget}>
               <input type="hidden" name="id" value={budget.id} />
-              <button
+              <Button
                 type="submit"
-                className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-loss transition hover:bg-loss/10"
+                variant="ghost"
+                className="h-8 px-2 text-xs text-loss hover:bg-loss/10 hover:text-loss"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 Delete budget
-              </button>
+              </Button>
             </form>
           </div>
         </div>
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -421,9 +511,11 @@ function HistoryCard({
   const hiddenCount = items.length - HISTORY_PREVIEW_COUNT;
 
   return (
-    <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
-      <h3 className="font-semibold">{title}</h3>
-      <p className="mb-4 text-sm text-muted-foreground">{subtitle}</p>
+    <Card>
+      <div className="mb-4">
+        <h2 className="text-sm font-semibold">{title}</h2>
+        <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>
+      </div>
       {items.length === 0 ? (
         <p className="text-sm text-muted-foreground">No entries yet.</p>
       ) : (
@@ -431,86 +523,49 @@ function HistoryCard({
           <ul className="divide-y divide-border">
             {visible.map((item, i) => (
               <li
-                key={i}
-                className="flex items-center justify-between py-3 first:pt-0"
+                key={`${item.date}-${item.time}-${i}`}
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-3 first:pt-0 last:pb-0"
               >
-                <div>
-                  <p className="font-semibold tabular-nums">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium tabular-nums leading-5">
                     <Money amount={item.amount} currency={currency} />
                   </p>
-                  <p className="text-sm text-muted-foreground">{item.date}</p>
+                  <p className="text-xs text-muted-foreground">{item.date}</p>
                 </div>
-                <p className="text-sm text-muted-foreground">{item.time}</p>
+                <p className="text-xs text-muted-foreground">{item.time}</p>
               </li>
             ))}
           </ul>
           {hasMore && (
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              className="mt-2 w-full"
               onClick={() => setExpanded((v) => !v)}
-              className="mt-2 w-full rounded-xl py-2 text-sm font-medium text-primary transition hover:bg-muted/60"
             >
-              {expanded
-                ? "Show less"
-                : `Show ${hiddenCount} more`}
-            </button>
+              {expanded ? "Show less" : `Show ${hiddenCount} more`}
+            </Button>
           )}
         </>
       )}
-    </div>
-  );
-}
-
-function ModalShell({
-  children,
-  onClose,
-  labelledBy,
-}: {
-  children: React.ReactNode;
-  onClose: () => void;
-  labelledBy: string;
-}) {
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <button
-        type="button"
-        className="absolute inset-0 bg-black/50 backdrop-blur-[2px]"
-        aria-label="Close"
-        onClick={onClose}
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={labelledBy}
-        className="relative z-10 w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-xl"
-      >
-        {children}
-      </div>
-    </div>
+    </Card>
   );
 }
 
 function BudgetFormModal({
+  open,
   budget,
   categoryTree,
   defaultCurrency,
   onClose,
 }: {
+  open: boolean;
   budget?: BudgetRow;
   categoryTree: CategoryWithChildren[];
   defaultCurrency: string;
   onClose: () => void;
 }) {
   const isEditing = budget != null;
-  const titleId = useId();
   const currency = budget?.budgetCurrency ?? defaultCurrency;
   const symbol = currencySymbol(currency);
   const [pending, startTransition] = useTransition();
@@ -522,6 +577,14 @@ function BudgetFormModal({
   );
   const selectedParent = categoryTree.find((c) => c.id === parentId);
   const subcategories = selectedParent?.children ?? [];
+
+  useEffect(() => {
+    if (!open) return;
+    setParentId(budget?.categoryId ?? categoryTree[0]?.id ?? 0);
+    setSubcategoryId(
+      budget?.subcategoryId != null ? String(budget.subcategoryId) : "",
+    );
+  }, [open, budget, categoryTree]);
 
   function handleParentChange(id: number) {
     setParentId(id);
@@ -536,111 +599,16 @@ function BudgetFormModal({
   }
 
   return (
-    <ModalShell onClose={onClose} labelledBy={titleId}>
-      <div className="mb-5 flex items-start justify-between gap-3">
-        <div>
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            {isEditing ? "Edit budget" : "New budget"}
-          </p>
-          <h2 id={titleId} className="mt-1 text-xl font-semibold">
-            {isEditing ? "Update spending limit" : "Set a spending limit"}
-          </h2>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-          aria-label="Close"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-
-      <form action={handleSubmit} className="space-y-4">
-        {isEditing && (
-          <input type="hidden" name="id" value={budget.id} />
-        )}
-        <input type="hidden" name="currency" value={currency} />
-        {isEditing && (
-          <input type="hidden" name="startDate" value={budget.startDate} />
-        )}
-
-        <div>
-          <label
-            htmlFor="budget-form-category"
-            className="mb-1.5 block text-sm font-medium"
-          >
-            Category
-          </label>
-          <select
-            id="budget-form-category"
-            name="categoryId"
-            required
-            value={parentId || ""}
-            onChange={(e) => handleParentChange(Number(e.target.value))}
-            className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary/20"
-          >
-            {categoryTree.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label
-            htmlFor="budget-form-subcategory"
-            className="mb-1.5 block text-sm font-medium"
-          >
-            Subcategory{" "}
-            <span className="font-normal text-muted-foreground">(optional)</span>
-          </label>
-          <select
-            id="budget-form-subcategory"
-            name="subcategoryId"
-            value={subcategoryId}
-            onChange={(e) => setSubcategoryId(e.target.value)}
-            className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary/20"
-          >
-            <option value="">Whole category</option>
-            {subcategories.map((sub) => (
-              <option key={sub.id} value={sub.id}>
-                {sub.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label
-            htmlFor="budget-form-amount"
-            className="mb-1.5 block text-sm font-medium"
-          >
-            Limit amount
-          </label>
-          <div className="flex overflow-hidden rounded-xl border border-border focus-within:ring-2 focus-within:ring-primary/20">
-            <span className="flex shrink-0 items-center border-r border-border bg-muted/40 px-3 text-sm tabular-nums text-muted-foreground">
-              {symbol}
-            </span>
-            <input
-              id="budget-form-amount"
-              name="limitAmount"
-              type="number"
-              step="0.01"
-              min="0.01"
-              placeholder="0.00"
-              required
-              defaultValue={budget?.limitAmount}
-              className="min-w-0 flex-1 border-0 bg-transparent px-3 py-2.5 text-sm outline-none"
-            />
-          </div>
-        </div>
-
-        <button
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={isEditing ? "Edit budget" : "New budget"}
+      footer={
+        <Button
           type="submit"
+          form="budget-form"
+          className="w-full"
           disabled={pending}
-          className="w-full rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground transition hover:opacity-90 disabled:opacity-60"
         >
           {pending
             ? isEditing
@@ -649,8 +617,77 @@ function BudgetFormModal({
             : isEditing
               ? "Save changes"
               : "Create budget"}
-        </button>
+        </Button>
+      }
+    >
+      <form id="budget-form" action={handleSubmit} className="space-y-4">
+        {isEditing && <input type="hidden" name="id" value={budget.id} />}
+        <input type="hidden" name="currency" value={currency} />
+        {isEditing && (
+          <input type="hidden" name="startDate" value={budget.startDate} />
+        )}
+
+        <div>
+          <Label htmlFor="budget-form-category">Category</Label>
+          <Select
+            id="budget-form-category"
+            name="categoryId"
+            required
+            value={parentId || ""}
+            onChange={(e) => handleParentChange(Number(e.target.value))}
+            className="mt-1.5"
+          >
+            {categoryTree.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        <div>
+          <Label htmlFor="budget-form-subcategory">
+            Subcategory{" "}
+            <span className="font-normal text-muted-foreground">
+              (optional)
+            </span>
+          </Label>
+          <Select
+            id="budget-form-subcategory"
+            name="subcategoryId"
+            value={subcategoryId}
+            onChange={(e) => setSubcategoryId(e.target.value)}
+            className="mt-1.5"
+          >
+            <option value="">Whole category</option>
+            {subcategories.map((sub) => (
+              <option key={sub.id} value={sub.id}>
+                {sub.name}
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        <div>
+          <Label htmlFor="budget-form-amount">Limit amount</Label>
+          <div className="mt-1.5 flex overflow-hidden rounded-[10px] border border-border focus-within:ring-4 focus-within:ring-primary/10">
+            <span className="flex shrink-0 items-center border-r border-border bg-muted/40 px-3 text-sm tabular-nums text-muted-foreground">
+              {symbol}
+            </span>
+            <Input
+              id="budget-form-amount"
+              name="limitAmount"
+              type="number"
+              step="0.01"
+              min="0.01"
+              placeholder="0.00"
+              required
+              defaultValue={budget?.limitAmount}
+              className="rounded-none border-0 shadow-none focus-visible:ring-0"
+            />
+          </div>
+        </div>
       </form>
-    </ModalShell>
+    </Modal>
   );
 }

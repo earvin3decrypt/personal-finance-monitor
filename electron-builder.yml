@@ -3,8 +3,14 @@ productName: Personal Finance Monitor
 directories:
   output: dist-electron
 
+# Shell only — Next standalone + native modules are copied by build-electron.sh.
+# Returning false from beforeBuild skips npm dependency collection (avoids
+# electron-builder 26.x "No JSON content found in output" on npm list --long).
+beforeBuild: ./electron/before-build.cjs
+
 files:
   - electron/**/*
+  - package.json
   - "!node_modules"
   - "!src"
   - "!.next"

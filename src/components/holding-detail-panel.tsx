@@ -132,6 +132,24 @@ export function HoldingDetailPanel({
           }
         />
         <CompactStat
+          label="Current price"
+          value={
+            price != null ? (
+              <>
+                <Money
+                  amount={price}
+                  currency={holding.priceCurrency ?? holding.currency}
+                />
+                {holding.priceStale && (
+                  <span className="ml-1 text-xs text-amber-600">*</span>
+                )}
+              </>
+            ) : (
+              "—"
+            )
+          }
+        />
+        <CompactStat
           label="Market value"
           value={
             summary.marketValue != null ? (
